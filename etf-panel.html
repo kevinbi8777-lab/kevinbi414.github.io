@@ -1,0 +1,188 @@
+<section class="card" id="july" aria-labelledby="flowTitle">
+ <div class="sect">
+  <h2 id="flowTitle">7 月以来累计净申赎</h2>
+  <button id="flowExport" type="button" aria-label="导出逐日明细 CSV">导出 CSV</button>
+ </div>
+ <div class="muted" id="flowScope"></div>
+ <div id="flowTotals" aria-live="polite"></div>
+ <div class="muted" id="flowNote">按每日份额变化与当日净值折算，涵盖所有投资者，无法单独确认国家队增持额。</div>
+ <div class="sect" id="flowTools">
+  <div id="flowTabs" role="group" aria-label="明细视图">
+   <button type="button" id="flowFunds" aria-pressed="true">基金汇总</button><button type="button" id="flowDaily" aria-pressed="false">逐日明细</button>
+  </div>
+  <div class="minor">
+   <label>选择基金<select id="flowFund"></select></label>
+   <label>累计至<select id="flowEnd"></select></label>
+   <button type="button" id="flowReset">查看全部</button>
+  </div>
+ </div>
+ <p class="muted" id="flowGuide"></p>
+ <div id="flowGrid" class="tbl" tabindex="0" role="region" aria-label="累计净申赎明细">
+  <table><thead id="flowHead"></thead><tbody id="flowBody"></tbody></table>
+ </div>
+ <details class="muted" id="flowExplain"><summary>计算方法与数据来源</summary>
+  <p>以 2026 年 6 月 30 日清算份额为起点。逐只基金当日净额 =（当日份额 − 前一交易日份额）× 当日单位净值。正值计入累计增加额，负值的绝对值计入累计减少额。累计净额为两者之差，先按分加总再展示为亿元。逐日正负净额无法还原基金的实际申购、赎回流水。</p>
+  <p>本表采用公开清算数据，跟随上方的指数和基金筛选。表内可独立回看历史截止日，个人 CSV 只影响原看板。<span id="flowLarge"></span> 原短期图表仍对份额变化超过 35% 的记录标记待核，本表按公告份额计算并单独标记。遇到疑似拆分或缺失交易日时保留最近完整累计。</p>
+  <p>历史份额来自<a href="https://www.sse.com.cn/market/funddata/volumn/etfvolumn/" target="_blank" rel="noopener">上交所</a>和<a href="https://github.com/wj624/national-team-etf-flow/blob/main/_etf_shares_cache.json" target="_blank" rel="noopener">深交所数据公开存档</a>，后续随沪深清算快照更新。单位净值采用<a href="https://fundf10.eastmoney.com/jjjz_510300.html" target="_blank" rel="noopener">天天基金历史净值</a>。</p>
+ </details>
+</section>
+<style>
+#july{font-variant-numeric:tabular-nums;scroll-margin:12px}
+#flowLink{display:inline-flex;align-items:center;min-height:42px;font-size:15px;font-weight:650;text-underline-offset:4px}
+#july .sect>*{min-width:0}
+#flowScope{margin-top:5px}
+#flowScope span{display:inline-block}
+#flowTotals{display:grid;grid-template-columns:1.2fr 1fr 1fr;background:#f3f7fa;border-radius:8px;margin:14px 0 8px;padding:13px 0}
+#flowTotals>div{padding:0 20px;min-width:0}
+#flowTotals>div+div{border-left:1px solid var(--line)}
+#flowTotals strong{display:block;line-height:1.25;font-size:clamp(22px,2.3vw,31px);letter-spacing:-.02em}
+#flowTotals span{font-size:14px;color:var(--dim)}
+#flowTools{margin:16px 0 4px;align-items:flex-end}
+#flowTabs{display:flex}
+#flowTabs button{border-radius:6px 0 0 6px;min-width:96px}
+#flowTabs button+button{border-radius:0 6px 6px 0;margin-left:-1px}
+#flowTabs button[aria-pressed=true]{background:#163b59;border-color:#163b59;color:white}
+#flowGrid{max-height:305px;margin:8px 0 12px;overscroll-behavior:contain;border:1px solid var(--line);border-radius:7px}
+#flowGrid table{border-collapse:separate;border-spacing:0}
+#flowGrid th{position:sticky;top:0;z-index:2}
+#flowGrid th:first-child,#flowGrid td:first-child{position:sticky;left:0;box-shadow:1px 0 0 var(--line)}
+#flowGrid th:first-child{z-index:3}
+#flowGrid td:first-child{z-index:1;background:#fff}
+#flowGrid th,#flowGrid td{padding:8px 12px}
+#flowGrid button{text-align:left;line-height:1.4;min-height:28px}
+#flowGrid .flowSum{font-weight:700}
+#flowGrid small{display:inline;margin-left:6px;font-size:12px;font-weight:400}
+#flowGrid tbody tr:hover td{background:#f1f7fb}
+#flowGrid td:last-child{font-size:13px;color:#735219}
+#flowExplain summary{color:#254d6c}
+#flowExplain p{max-width:90ch}
+@media(max-width:740px){
+ #flowTotals{grid-template-columns:1fr 1fr;padding:10px 0;margin-top:9px}
+ #flowTotals>div:first-child{grid-column:1/-1;padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid var(--line)}
+ #flowTotals>div{padding:0 11px}
+ #flowTotals>div:nth-child(2){border-left:0}
+ #flowTotals>div:first-child strong{font-size:29px}
+ #flowTotals strong{font-size:clamp(17px,5vw,22px)}
+ #flowTools .minor{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.86fr)}
+ #flowReset{grid-column:1/-1;font-size:14px;min-height:34px;padding:4px 8px}
+ #flowTabs{width:100%}
+ #flowTabs button{flex:1}
+ #flowTools select{width:100%;min-width:0;padding-left:6px;padding-right:4px}
+ #flowGrid th,#flowGrid td{font-size:14px;padding:8px}
+ #flowGrid small{display:block;margin-left:0}
+ #flowGrid{max-height:300px}
+ #flowExport{font-size:14px;min-height:36px;padding:5px 8px}
+ #flowGrid [data-fund-code]{white-space:normal;width:112px;font-size:13px}
+ #flowGrid [data-flow-date]{white-space:nowrap;font-size:13px}
+ #flowGuide:after{content:" 左右滑动查看更多。"}
+ #flowScope span{display:block}
+}
+</style>
+<!-- FLOW SCRIPT -->
+const renderFlow=(()=>{
+ const book=/*FLOW_BOOK*/;
+ const entries=book.rows;
+ const latest=entries.at(-1)[0],first=entries[0][0];
+ const large=new Set(book.large.map(([d,c])=>d+c));
+ const col=c=>book.codes.indexOf(c)+1;
+ const cash=v=>v/1e10;
+ const amount=(v,sign=false)=>sign?signed(cash(v)):fmt(cash(v));
+ const td=(v,mark=false)=>'<td class="'+color(v)+(mark?' flowSum':'')+'">'+amount(v,true)+'</td>';
+ const pair=x=>'<td>'+amount(x.plus)+'</td><td>'+amount(x.minus)+'</td>';
+ const totals=()=>({net:0,plus:0,minus:0,flags:0});
+ function add(x,value,big){
+  x.net+=value;
+  if(value>0)x.plus+=value;
+  if(value<0)x.minus-=value;
+  if(big)x.flags++;
+ }
+ let view='fund',scope=[],selected='',end=latest,asof='',selectionKey='',series=[],details=[];
+ const table=$('flowGrid'),selector=$('flowFund'),date=$('flowEnd');
+ const dates=entries.map(x=>x[0]).reverse();
+ date.innerHTML=dates.map(d=>option(d,d)).join('');
+ function draw(){
+  const active=scope.filter(f=>!selected||f[0]===selected);
+  const cells=active.map(([code,name,index])=>({code,name,index,col:col(code),...totals()}));
+  const running=totals();
+  series=[];details=[];
+  for(const row of entries){
+   const d=row[0];if(d>end)break;
+   const day=totals();
+   for(const cell of cells){
+    const n=row[cell.col],flag=large.has(d+cell.code);
+    cell.change=n;
+    add(cell,n,flag);add(day,n,flag);add(running,n,flag);
+    details.push([d,cell.code,cell.name,cell.index,n,cell.net,cell.plus,cell.minus,flag?'份额变动超过35%':'']);
+   }
+   series.push({d,...running,day});
+  }
+  const daily=view==='day';
+  selector.value=selected;date.value=end;
+  $('flowFunds').setAttribute('aria-pressed',String(!daily));
+  $('flowDaily').setAttribute('aria-pressed',String(daily));
+  const label=active.length===1?active[0][0]+' · '+active[0][1]:($('group').value||'全部指数')+' · '+cells.length+' 只 ETF';
+  $('flowScope').innerHTML=first+' 至 '+end+' · '+series.length+' 个交易日　<span>'+esc(label)+'</span>';
+  const block=(title,v,cls,sign)=>'<div><span>'+title+'</span><strong class="'+cls+'">'+amount(v,sign)+'</strong></div>';
+  $('flowTotals').innerHTML=block('累计净额（亿元）',running.net,color(running.net),true)+block('累计增加额（亿元）',running.plus,'up')+block('累计减少额（亿元）',running.minus,'down');
+  $('flowLarge').textContent='当前范围有 '+running.flags+' 笔单日份额变动超过 35%。';
+  const lag=latest<initialPublic.latest?'累计更新至 '+latest+'，后续记录待核。':'';
+  $('flowGuide').textContent=lag+(daily?'点日期查看截至当天的基金汇总。':'点基金名称查看逐日明细。')+'单位为亿元。';
+  const headings=daily?['交易日','当日净额','累计净额','累计增加','累计减少','当日增加','当日减少','当日大额变动']:['基金名称 / 代码','当日净额','累计净额','累计增加','累计减少','指数','大额变动'];
+  $('flowHead').innerHTML='<tr>'+headings.map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr>';
+  const flagText=n=>n?n+' 笔超过 35%':'';
+  $('flowBody').innerHTML=daily?series.slice().reverse().map(x=>
+    '<tr><td><button type="button" data-flow-date="'+x.d+'">'+x.d+'</button></td>'+td(x.day.net)+td(x.net,true)+pair(x)+pair(x.day)+'<td>'+flagText(x.day.flags)+'</td></tr>'
+   ).join(''):cells.sort((a,b)=>b.net-a.net).map(x=>
+    '<tr><td><button type="button" data-fund-code="'+x.code+'">'+esc(x.name)+'<small>'+x.code+'</small></button></td>'+td(x.change)+td(x.net,true)+pair(x)+'<td>'+esc(x.index)+'</td><td>'+flagText(x.flags)+'</td></tr>'
+   ).join('');
+  table.scrollTop=0;table.scrollLeft=0;
+ }
+ function choose(code){
+  selected=code;
+  if(selected)view='day';
+  draw();
+ }
+ $('flowDaily').onclick=()=>{view='day';draw()};
+ $('flowFunds').onclick=()=>{view='fund';selected='';draw()};
+ $('flowReset').onclick=()=>{view='fund';end=latest;selected='';draw()};
+ selector.onchange=()=>choose(selector.value);
+ date.onchange=()=>{end=date.value;draw()};
+ $('flowBody').onclick=e=>{
+  const t=e.target.closest('button');
+  if(t?.dataset.fundCode)choose(t.dataset.fundCode);
+  if(t?.dataset.flowDate){end=t.dataset.flowDate;selected='';view='fund';draw()}
+ };
+ $('flowExport').onclick=()=>{
+  const lines=[['交易日','基金代码','基金名称','指数','当日净额（亿元）','累计净额（亿元）','累计增加额（亿元）','累计减少额（亿元）','备注','范围当日净额（亿元）','范围累计净额（亿元）']];
+  const dayMap=new Map(series.map(x=>[x.d,x]));
+  const exact=x=>(x<0?'-':'')+Math.floor(Math.abs(x)/1e10)+'.'+String(Math.abs(x)%1e10).padStart(10,'0');
+  let prev='';
+  for(const [d,c,n,g,v,total,p,m,tag] of details){
+   const y=dayMap.get(d);
+   lines.push([d,c,n,g,exact(v),exact(total),exact(p),exact(m),tag,prev===d?'':exact(y.day.net),prev===d?'':exact(y.net)]);
+   prev=d;
+  }
+  const csv='\ufeff'+lines.map(row=>row.map(s=>'"'+String(s).replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const link=document.createElement('a');
+  link.download='ETF-净申赎-'+(selected||$('group').value||'全部')+'-'+first+'至'+end+'.csv';
+  link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+ };
+ return function(){
+  const key=$('group').value+'|'+$('fund').value;
+  if(selectionKey!==key){
+   scope=relevant();
+   selectionKey=key;
+   asof='';
+   selected=$('fund').value;
+   view=selected?'day':'fund';
+   selector.innerHTML=option('',scope.length+' 只合计')+scope.map(f=>option(f[0],f[0]+' · '+f[1])).join('');
+   $('flowReset').textContent=scope.length===book.codes.length?'查看全部':'重置本组';
+  }
+  if(asof!==current){
+   asof=current;
+   end=dates.find(d=>d<=current)||latest;
+  }
+  draw();
+ };
+})();
