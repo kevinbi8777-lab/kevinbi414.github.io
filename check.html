@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; frame-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>分享版访问测试 · Kevin</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#142c42;font:16px/1.55 system-ui,-apple-system,'Microsoft Yahei',sans-serif}main{max-width:560px;margin:auto;padding:22px 16px}h1{font-size:25px;line-height:1.3;margin:6px 0}header{margin:0 2px 18px}header small{font-size:12px;letter-spacing:.1em}small,p{color:#4d6476}p{font-size:14px;margin:6px 0}section{background:#fff;border:1px solid #dce4ec;border-radius:13px;margin-bottom:12px;padding:15px}h2{font-size:17px;margin:0 0 7px;display:flex;justify-content:space-between;align-items:center}b{font-size:13px;border-radius:5px;background:#edf2f9;padding:4px 8px;color:#385777}b.ok{background:#e6f6ef;color:#116746}b.bad{background:#fff1de;color:#913a0d}button{width:100%;border:0;border-radius:11px;background:#102e47;color:white;padding:13px;font:inherit;font-weight:600;margin:12px 0}button:disabled{opacity:.55}#outcome{font-weight:650;font-size:16px}footer{font-size:13px;color:#5b6e80}iframe{position:fixed;left:-1600px;top:0;width:390px;height:844px;border:0;pointer-events:none}
+</style></head>
+<body><main>
+<header><small>KEVIN　/　分享版验收</small><h1>手机访问与刷新测试</h1><p id="client"></p></header>
+<section id="etf"><h2>国家队 ETF 观察台<b>等待</b></h2><p>正在准备测试…</p></section>
+<section id="radar"><h2>异动查查<b>等待</b></h2><p>正在准备测试…</p></section>
+<div id="outcome" aria-live="polite">正在读取发布记录…</div>
+<button id="start" disabled>测试中…</button>
+<footer>本页会依次载入两站并点击各自的刷新按钮。结果只显示在本机，不上传测试报告。请在微信和 Safari 中各测一次，保留两张结果截图。</footer>
+<noscript>需要打开浏览器 JavaScript 才能进行测试。</noscript>
+</main>
+<script>
+const el=id=>document.getElementById(id),start=el('start');
+const ua=navigator.userAgent,client=/MicroMessenger/i.test(ua)?'微信内置浏览器':/Version\/.+Safari/.test(ua)&&!/CriOS|FxiOS|EdgiOS/.test(ua)?'Safari':'其他浏览器';
+const device=/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)?'iPad':'其他设备';
+const localTime=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,19).replace('T',' ');
+function setState(id,state,txt,cls=''){
+ const row=el(id),badge=row.querySelector('b');
+ badge.textContent=state;badge.className=cls;row.querySelector('p').textContent=txt;
+}
+function waitLoad(frame,action){
+ return new Promise((ok,no)=>{
+  const timer=setTimeout(()=>no(Error('加载超时，请检查当前网络。')),40000);
+  frame.onload=()=>{clearTimeout(timer);ok()};
+  frame.onerror=()=>{clearTimeout(timer);no(Error('页面未能打开。'))};
+  action();
+ });
+}
+async function inspect(frame,id){
+ const doc=frame.contentDocument;
+ if(!doc||doc.querySelector('input[type=password]'))throw Error('未能匿名进入分享页。');
+ const stamp=doc.querySelector('meta[name="market-checked"]')?.content;
+ if(!stamp)throw Error('收到旧页面或拦截页，请稍后重试。');
+ const reload=doc.querySelector(id==='etf'?'#pageRefresh':'#page-reload');
+ if(!reload)throw Error('未找到刷新按钮。');
+ if(id==='etf'){
+  const count=doc.querySelectorAll('#rows tr').length,date=doc.querySelector('#day')?.value;
+  if(count!==25||!date||!doc.querySelector('#stats')?.innerText.trim())throw Error('ETF 数据未完整显示。');
+  return {count,date,stamp,reload};
+ }
+ const data=JSON.parse(doc.querySelector('#published-db')?.textContent||'{}'),count=Object.keys(data.meta||{}).length;
+ const search=doc.querySelector('#search');
+ if(!search||!doc.querySelector('#main')?.innerText.trim()||!data.stamp||count<4200)throw Error('股票查询页数据未就绪。');
+ return {count,date:data.stamp,stamp,reload};
+}
+async function check(id,version){
+ const frame=document.createElement('iframe');
+ frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
+ const target=new URL('../'+id+'/',location.href),t=performance.now();
+ try{
+  setState(id,'打开中','正在检查首次访问及数据…');
+  await waitLoad(frame,()=>{frame.src=target.href;document.body.appendChild(frame)});
+  const before=await inspect(frame,id);
+  setState(id,'刷新中','已加载 '+before.count+' 只，正在点击刷新…');
+  await waitLoad(frame,()=>before.reload.click());
+  const url=new URL(frame.contentWindow.location.href),after=await inspect(frame,id);
+  if(url.pathname!==target.pathname||!url.searchParams.has('v'))throw Error('没有完成整页刷新。');
+  if(!version||after.stamp!==String(version[id+'Checked'])||after.date!==version[id]||after.date<before.date||after.count!==(id==='etf'?25:version.stocks))throw Error('页面与最新发布的记录未对齐，请稍后重试。');
+  setState(id,'通过',after.date+' · '+after.count.toLocaleString('zh-CN')+' 只。免登录打开、刷新和版本核对通过，共 '+((performance.now()-t)/1000).toFixed(1)+' 秒。','ok');
+  return true;
+ }catch(e){setState(id,'未通过',e.message.slice(0,72),'bad');return false}finally{frame.remove()}
+}
+async function run(){
+ start.disabled=true;start.textContent='测试中…';el('outcome').textContent='请保持本页打开';
+ el('client').textContent=device+' · '+client+'　'+localTime()+' 北京时间';
+ for(const id of ['etf','radar'])setState(id,'等待','准备加载…');
+ let version=null;
+ try{
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),12000);
+  try{const r=await fetch('../release.json?v='+Date.now(),{cache:'no-store',signal:c.signal});if(r.ok)version=await r.json()}finally{clearTimeout(timer)}
+ }catch{}
+ const a=await check('etf',version),b=await check('radar',version);
+ el('outcome').textContent=a&&b?'两站均通过本次测试':!version?'无法核对发布记录，请稍后再试。':'本次测试有未通过项';
+ start.textContent='重新测试';start.disabled=false;
+}
+start.onclick=run;run();
+</script></body></html>

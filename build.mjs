@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
@@ -14,7 +14,8 @@ const owner='kevinbi8777-lab';
 const site='https://'+owner+'.github.io'+base;
 const projectPaths=html=>html.replace(/\b(href|src)="\/(?!\/)/g,(_,attr)=>attr+'="'+base);
 async function get(path,bin=false){
- const {stdout}=await run('curl',['-fsS','--compressed','--retry','2','--connect-timeout','12','--max-time','60',origin+path],
+ const refresh=path==='/close-check';
+ const {stdout}=await run('curl',['-fsS','--compressed','--retry',refresh?'0':'2','--connect-timeout','12','--max-time',refresh?'128':'60',origin+path],
   {encoding:'buffer',maxBuffer:18_000_000,windowsHide:true});
  assert(stdout.length>0);
  return bin?stdout:stdout.toString('utf8');
@@ -65,13 +66,49 @@ function makeEtf(html,e){
  html=section(html,'async function readPublishedOnce()','</script>',"$('intraday').onclick=()=>window.location.reload();\n");
  return secure(html.replaceAll('window.location.reload()',reload));
 }
+// Daily returns commonly come from two integer prices. Store a small price
+// difference only when decoding it yields exactly the same JavaScript number.
+// Retain every exception literally, including suspension and corporate actions.
+function unpackMarket(db){
+ for(const [code,history] of Object.entries(db.change)){
+  let close=db.last[code][1];
+  for(let j=history.length-1;j>=0;j--){
+   const v=history[j];
+   if(Array.isArray(v)){
+    history[j]=v[0];
+    const prior=Math.round(close/Math.abs(v[0]));
+    if(Number.isSafeInteger(prior)&&prior>0)close=prior;
+   }else{
+    const prior=close+v;
+    history[j]=close/prior;
+    close=prior;
+   }
+  }
+ }
+ return db;
+}
+function packMarket(r){
+ const compact=structuredClone(r);
+ for(const [code,history] of Object.entries(compact.change)){
+  let close=compact.last[code][1];
+  for(let j=history.length-1;j>=0;j--){
+   const value=history[j],prior=Math.round(close/Math.abs(value));
+   const ok=Number.isSafeInteger(prior)&&prior>0;
+   history[j]=ok&&Number.isSafeInteger(close)&&close>0&&close/prior===value?prior-close:[value];
+   if(ok)close=prior;
+  }
+ }
+ const encoded=serialize(compact);
+ assert.deepStrictEqual(unpackMarket(JSON.parse(encoded)),r,'Round-trip mismatch');
+ return encoded;
+}
 function makeRadar(page,s,r,notices){
  text(page,'异动查查');text(s,'function decodeRadar');
  page=section(page,'<section class="share" id="connect"','<footer class="credit">');
  page=section(page,'<button class="link" id="data-setup-link"','<div id="radar-app">','</div>\n');
  s=section(s,'async function reloadThemes(','function matchingStocks()', 'async function reloadThemes(){}\n');
  s=s.replace("online?act('refresh-themes','更新概念','link'):",'').replace('个股详情按需补充。','部分标签随后台更新。');
- s=section(s,"  const response=await fetch('/radar/latest'",'  if(job!==jobSerial', "  const data=decodeRadar(JSON.parse($('published-db').textContent));\n");
+ s=section(s,"  const response=await fetch('/radar/latest'",'  if(job!==jobSerial', "  const data=decodeRadar(unpackMarket(JSON.parse($('published-db').textContent)));\n");
  s=section(s,'async function checkNewShared(', 'function installSnapshot(', "let jobSerial=0; const hasConnection=()=>false; function loadStatus(){$('no-shared-data').hidden=db.dates.length>0;}\n");
  s=s.replace('if(!recheck&&data.refreshDue)void checkNewShared(job);','');
  s=section(s,'async function request','function dueSlot(n)');
@@ -82,30 +119,44 @@ function makeRadar(page,s,r,notices){
  s=s.slice(0,text(s,"(async()=>{\n const panel=document.getElementById('published-forecast')"));
  s=s.replaceAll('window.location.reload()',reload);
  assert(!s.includes('</script>'));
- const db='<script type="application/json" id="published-db">'+serialize({...r,refreshDue:false})+'</script>';
- page=page.replace('<script src="/app.js" defer></script>',()=>db+'<script>\n'+s+'\n</script>');
+ const db='<script type="application/json" id="published-db">'+packMarket({...r,refreshDue:false})+'</script>';
+ page=page.replace('<script src="/app.js" defer></script>',()=>db+'<script>\n'+unpackMarket.toString()+'\n'+s+'\n</script>');
  assert(page.includes('id="published-db"'));
  return secure(page);
 }
 async function previous(){
  if(!process.env.GITHUB_ACTIONS)return null;
  assert.equal(process.env.GITHUB_REPOSITORY?.toLowerCase(),owner+'/'+project);
- const res=await fetch(site+'release.json?ts='+Date.now(),{redirect:'error',signal:AbortSignal.timeout(12000)});
- if(res.status===404)return null;
- assert.equal(res.status,200);return await res.json();
+ const {stdout}=await run('curl',['-sS','--compressed','--retry','2','--connect-timeout','10','--max-time','25','-w','%{http_code}',site+'release.json?ts='+Date.now()],{windowsHide:true});
+ if(stdout.endsWith('404'))return null;
+ assert(stdout.endsWith('200'),'Cannot validate previous release');
+ return JSON.parse(stdout.slice(0,-3));
 }
 async function build(){
  const prior=await previous();
  // Ask the existing public backend to finish its staged update. Never expose its URL to visitors.
- const result=await json('/close-check');
- assert(Array.isArray(result)&&result.length===2&&result[0]?.coverage===25&&result[1]?.total>=4200);
- if(['retained','storage-missing'].includes(result[1]?.status)||result[0]?.status==='failed')throw Error('Update failed, keep previous release');
+ const result=!process.env.GITHUB_ACTIONS&&process.argv.includes('--read-only')?null:await json('/close-check').catch(()=>{
+  console.warn('Update request timed out. Verify the last committed snapshot for each page.');
+  return null;
+ });
  const [home,etf,radar,app,e,r,notices]=await Promise.all([get('/'),get('/etf/'),get('/radar/'),get('/app.js'),json('/api/public-snapshot'),json('/radar/latest'),json('/public-notices').catch(()=>null)]);
  const current=check(e,r,prior);
- assert(current.etf>=result[0].latest&&current.radar>=result[1].asOf);
- if(result[1].checkedAt)assert(current.radarChecked>=result[1].checkedAt,'Snapshot write not yet visible');
+ if(result?.[0]?.latest)assert(current.etf>=result[0].latest);
+ if(result?.[1]?.asOf)assert(current.radar>=result[1].asOf);
+ if(result?.[1]?.checkedAt)assert(current.radarChecked>=result[1].checkedAt,'Snapshot write not yet visible');
+ if(!result?.[0]?.latest||result[0].busy||result[0].more||result[0].status==='incomplete'){
+  e.status='incomplete';
+ }
+ if(!result?.[1]?.total||['retained','storage-missing','busy'].includes(result[1].status)){
+  r.notice=['本次重新取数未完成，保留最近通过校验的行情。',...(r.notice||[])];
+ }
  const pages={'index.html':projectPaths(home),'etf/index.html':projectPaths(makeEtf(etf,e)),'radar/index.html':projectPaths(makeRadar(radar,app,r,notices)),'release.json':JSON.stringify(current),'robots.txt':'User-agent: *\nDisallow: /\n'};
+ pages['check/index.html']=await readFile(new URL('./check.html',import.meta.url),'utf8');
  for(const section of ['etf','radar']){
+  const key=section+'/index.html';
+  const checked=section==='etf'?current.etfChecked:current.radarChecked;
+  pages[key]=pages[key].replace(/<head\b[^>]*>/i,tag=>tag+'<meta name="market-checked" content="'+String(checked).replace(/[^0-9 :-]/g,'')+'">');
+  assert(pages[key].includes('name="market-checked"'));
   const file=section+'/manifest.webmanifest';
   const manifest=await json('/'+file);
   for(const key of ['id','start_url','scope'])manifest[key]=base+section+'/';
@@ -115,7 +166,7 @@ async function build(){
   assert(pages[section+'/index.html'].includes('href="'+base+file+'"'));
  }
  for(const p of ['icon.svg','icon-192.png','icon-512.png','favicon.ico'])pages[p]=await get('/'+p,true);
- await mkdir(join(root,'etf'),{recursive:true});await mkdir(join(root,'radar'),{recursive:true});
+ for(const folder of ['etf','radar','check'])await mkdir(join(root,folder),{recursive:true});
  for(const [p,content] of Object.entries(pages))await writeFile(join(root,p),content);
  console.log(JSON.stringify(current));
 }
