@@ -154,19 +154,35 @@ async function build(){
  pages['check/index.html']=await readFile(new URL('./check.html',import.meta.url),'utf8');
  for(const section of ['etf','radar']){
   const key=section+'/index.html';
+  const label=section==='etf'?'国家队ETF观察台':'异动查查';
+  const touch='icons/'+section+'-180.png';
+  pages[touch]=await readFile(new URL('./'+touch,import.meta.url));
+  const appMeta='<link rel="apple-touch-icon" sizes="180x180" href="'+base+touch+'">'+
+    '<meta name="apple-mobile-web-app-title" content="'+label+'">'+
+    '<meta name="apple-mobile-web-app-capable" content="yes">'+
+    '<meta name="mobile-web-app-capable" content="yes">';
+  pages[key]=pages[key].replace(/<link rel="apple-touch-icon"[^>]*>/gi,'').replace('</head>',appMeta+'</head>');
+  assert(pages[key].includes(appMeta));
   const checked=section==='etf'?current.etfChecked:current.radarChecked;
   pages[key]=pages[key].replace(/<head\b[^>]*>/i,tag=>tag+'<meta name="market-checked" content="'+String(checked).replace(/[^0-9 :-]/g,'')+'">');
   assert(pages[key].includes('name="market-checked"'));
   const file=section+'/manifest.webmanifest';
   const manifest=await json('/'+file);
+  manifest.short_name=label;
+  manifest.display='standalone';
   for(const key of ['id','start_url','scope'])manifest[key]=base+section+'/';
   for(const icon of manifest.icons)icon.src=base+icon.src.replace(/^\/+/, '');
+  if(section==='etf')for(const size of [192,512]){
+   const path='icons/etf-'+size+'.png';
+   pages[path]=await readFile(new URL('./'+path,import.meta.url));
+   manifest.icons.push({src:base+path,sizes:size+'x'+size,type:'image/png',purpose:'any'});
+  }
   pages[file]=JSON.stringify(manifest);
   assert(pages['index.html'].includes('href="'+base+section+'/"'));
   assert(pages[section+'/index.html'].includes('href="'+base+file+'"'));
  }
  for(const p of ['icon.svg','icon-192.png','icon-512.png','favicon.ico'])pages[p]=await get('/'+p,true);
- for(const folder of ['etf','radar','check'])await mkdir(join(root,folder),{recursive:true});
+ for(const folder of ['etf','radar','check','icons'])await mkdir(join(root,folder),{recursive:true});
  for(const [p,content] of Object.entries(pages))await writeFile(join(root,p),content);
  console.log(JSON.stringify(current));
 }
