@@ -6,6 +6,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {withFlow} from './flows.mjs';
+import {alignRadar} from './radar-windows.mjs';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
 const run=promisify(execFile);
 const origin='https://kevin-market-radar.vercel.app';
@@ -118,6 +119,7 @@ function makeRadar(page,s,r,notices){
  s=section(s,'async function restoreOnOpen()', 'void readShared();\nvoid restoreOnOpen();').replace('void restoreOnOpen();','');
  s=section(s,"  const r=await fetch('/public-notices'",'}catch', '  const published='+serialize(notices)+'; if(!published?.list?.length)throw Error();draw(published);\n');
  s=s.slice(0,text(s,"(async()=>{\n const panel=document.getElementById('published-forecast')"));
+ s=alignRadar(s);
  s=s.replaceAll('window.location.reload()',reload);
  assert(!s.includes('</script>'));
  const db='<script type="application/json" id="published-db">'+packMarket({...r,refreshDue:false})+'</script>';
