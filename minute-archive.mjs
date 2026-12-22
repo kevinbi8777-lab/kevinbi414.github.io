@@ -74,6 +74,35 @@ export async function extendFull(book,nav,read=closedMinutes){
  const until=days.at(-1).date;
  return validateFull({...book,pending:pending.slice(k),days:book.days.concat(days),dividends:nav.dividends.filter(([d])=>afterStart(d)&&d<=until)},nav);
 }
+// A Pages runner can miss a fund while our API has a complete snapshot.
+// Only accept an aligned, checked close for the expected fund universe.
+async function serviceClose(){
+ const res=await fetch('https://kevin-etf-pulse.vercel.app/api/minute',
+  {redirect:'error',signal:AbortSignal.timeout(42000)});
+ assert(res.ok);
+ const r=await res.json();
+ assert(r.v===2&&!r.error&&!JSON.stringify(r.day).includes('<'));
+ return r.day;
+}
+export async function updateFull(book,frame,primary=liveMinute,secondary=serviceClose){
+ const saved=book.pending?.at(-1)||null;
+ const last=saved?.date||end(book);
+ if(frame.date<=last||!frame.asOf)return {archive:book,latest:saved};
+ const readers=frame.asOf==='15:00'?[primary,secondary]:[primary];
+ for(const read of readers){
+  try{
+   const candidate=await read();
+   if(!candidate)continue;
+   assert(candidate.date===frame.date&&candidate.priorDate===last);
+   if(frame.asOf==='15:00'||candidate.marketChecked){
+    return {archive:carry(book,candidate),latest:candidate};
+   }
+   assert(candidate.status==='intraday');
+   return {archive:book,latest:candidate};
+  }catch{console.warn('Minute snapshot missing or incomplete',read===primary?'primary':'secondary')}
+ }
+ return {archive:book,latest:saved};
+}
 export async function addFull(nav,prior,site,current){
  let archive=initialFull(nav);
  if(prior?.oneHash&&(prior.oneThrough>cutoff||prior.onePending)){
@@ -88,17 +117,12 @@ export async function addFull(nav,prior,site,current){
  }
  try{archive=await extendFull(archive,nav)}catch(e){console.warn('One-minute settlement withheld',String(e.message).slice(0,90))}
  assert(!prior?.oneThrough||end(archive)>=prior.oneThrough);
- let latest=archive.pending?.at(-1)||null;
- const lastChecked=latest?.date||end(archive);
- const f=minuteFrame();
- if(f.date>lastChecked&&f.asOf){
-  try{
-   const candidate=await liveMinute();
-   if(candidate?.priorDate===lastChecked){
-    if(candidate.marketChecked)archive=carry(archive,candidate);
-    latest=candidate;
-   }
-  }catch{console.warn('One-minute quote not available')}
+ const update=await updateFull(archive,minuteFrame());
+ archive=update.archive;
+ let latest=update.latest;
+ if(latest?.marketChecked&&nav.rows.at(-1)[0]===latest.date){
+  archive=await extendFull(archive,nav);
+  latest=null;
  }
  const raw=JSON.stringify(archive);
  current.oneHash=digest(raw);

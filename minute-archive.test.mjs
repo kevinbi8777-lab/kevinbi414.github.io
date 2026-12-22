@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {initialFull,extendFull,validateFull,carry} from './minute-archive.mjs';
+import {initialFull,extendFull,validateFull,carry,updateFull} from './minute-archive.mjs';
 import {pulseResult,codes} from './pulse-core.mjs';
 import {identify,clock} from './minute-signals.mjs';
 
@@ -26,7 +26,7 @@ test('video period: matched totals, day-level checks and group estimates',()=>{
  assert.equal(Math.round(b.stats.gross1454),36);
  assert(b.stats.at1454>32.69&&b.stats.at1454<b.stats.gross1454);
  for(const [i,n] of [47.5,49,189].entries())near(b.stats.windows[i],n,.001);
- for(const [list,w,rate] of [[codes.slice(0,5),52.3,-.7],[codes.slice(5,7),11,2.27],[codes.slice(7,11),8.3,3.70],[cy,5.6,2.09],[codes.slice(20,22),10.7,4.26],[['510050'],9.6,.30]]){
+ for(const [list,w,rate] of [[codes.slice(0,5),52.3,-.7],[codes.slice(5,7),11,2.27],[codes.slice(7,12),8.3,3.70],[cy,5.6,2.09],[codes.slice(20,22),10.7,4.26],[['510050'],9.6,.30]]){
   const g=pulseResult(b,list.map(c=>[c]),'2026-12-21');
   near(g.cost*100/r.cost,w,.05);near(g.rate,rate,.005);
  }
@@ -79,4 +79,20 @@ test('checked closes stay available over a delayed NAV and settle once, in order
   assert.equal(book.days.at(-1).byNav,true);
  }
  assert.equal(await extendFull(book,n),book);
+});
+
+test('runner outage falls back to a checked close only and subsequent builds retain it',async()=>{
+ const b=initialFull(nav);
+ const frame={date:'2026-12-22',asOf:'15:00'};
+ const d={...frame,priorDate:'2026-12-21',marketChecked:true,status:'provisional',close:codes.map(()=>2),
+  events:[],misses:[],recovered:[],warnings:[]};
+ const fail=async()=>{throw Error('temporary outage')};
+ const {archive,latest}=await updateFull(b,frame,fail,async()=>d);
+ assert.equal(archive.pending.length,1);
+ assert.equal(latest,d);
+ assert.equal((await updateFull(archive,frame,fail,fail)).latest,d);
+ for(const x of [{...d,priorDate:'2026-12-18'},{...d,date:'2026-12-23'},{...d,marketChecked:false},{...d,close:[]}]){
+  assert.equal((await updateFull(b,frame,async()=>null,async()=>x)).latest,null);
+ }
+ assert.equal((await updateFull(b,{...frame,asOf:'14:59'},async()=>null,async()=>d)).latest,null);
 });
