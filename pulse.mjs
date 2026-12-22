@@ -109,11 +109,11 @@ export async function addPulse(profit,prior,site,current){
  current.pulseEstimate=latest?latest.date+' '+latest.asOf:null;
  const [panel,client]=await Promise.all([src('pulse-panel.html'),src('pulse-client.html')]);
  const [body,draw]=panel.split('<!-- PULSE SCRIPT -->'),[navBar,js]=client.split('<!-- PULSE CLIENT -->');
- const marker='<!-- PULSE VIEW -->',hook='renderFlow();renderProfit();';
- assert(profit.html.includes(marker)&&profit.html.includes(hook)&&js&&draw);
+ const marker='<!-- PULSE VIEW -->',start='const renderFlow=(()=>{',hook='renderAudit(fs);renderFlow();';
+ assert(profit.html.includes(marker)&&profit.html.includes(start)&&profit.html.includes(hook)&&js&&draw);
  const inject=[pulseResult.toString(),pulseScenario.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest)).replace('/*FULL*/',()=>full.raw).replace('/*FAST*/',()=>full.current)].join('\n');
  const html=profit.html.replace(marker,()=>navBar+body)
-  .replace('const renderProfit=(()=>{',()=>inject+'\nconst renderProfit=(()=>{')
+  .replace(start,()=>inject+'\n'+start)
   .replace(hook,hook+'renderPulse();');
  return {raw,html,current:JSON.stringify(latest),full};
 }

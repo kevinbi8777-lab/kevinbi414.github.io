@@ -1,18 +1,3 @@
-<section class="card" id="signals" aria-labelledby="signalTitle">
- <div class="sect"><h2 id="signalTitle">盘中放量与连续净申购</h2><button type="button" id="signalRefresh">更新分钟信号</button></div>
- <p class="muted" id="signalTime" role="status"></p>
- <div id="signalMetrics">
-  <div><h3>尾盘放量集中度</h3><strong id="tailRatio"></strong><p id="tailInfo"></p></div>
-  <div><h3>宽基共振强度 <select id="resWindow" aria-label="共振时间窗口"><option value="five">5 分钟</option><option value="one">1 分钟</option></select></h3><strong id="resValue"></strong><p id="resInfo"></p></div>
-  <div><h3>连续净申购天数</h3><strong id="streakValue"></strong><p id="streakInfo"></p></div>
- </div>
- <div id="syncStrip"></div>
- <details class="muted"><summary>三个指标如何计算</summary>
- <p>尾盘放量集中度随基金筛选变化。用最后 30 分钟内的异常成交额除以当日截至当前的异常成交额，按分钟结束时间从 14:31 计至 15:00。只统计一分钟模型已确认脉冲中触发的分钟，不计中间的普通成交。数值会随脉冲确认而更新。</p>
- <p>共振固定观察沪深 300、上证 50、中证 500 和中证 1000。统计同一分钟或连续 5 个交易分钟内触发的不同指数数目，跨午休重新计时。展示当日峰值，同样强度优先显示命中成交额较大的时段。成交额不能识别买方。</p>
- <p>连续净申购从所选清算日向前数，按当前范围内每日净份额变化乘以各自当日单位净值后合计。净额为零或负值时中止，遇到缺数只显示可确认的天数。份额变动超过 35% 仍按原值折算，另行标记待核。</p>
- </details>
-</section>
 <section class="card" id="detail">
  <div class="sect"><h2 id="detailTitle">单只 ETF</h2><label>查看基金 <select id="detailSelect" aria-label="查看单只基金"></select></label></div>
  <div id="detailTabs" role="group" aria-label="单只 ETF 视图">
@@ -30,13 +15,13 @@
   <div id="oneKey" class="key"><span style="--c:#276287">成交额 / 常态基准</span><span style="--c:#a93429">已确认脉冲中的放量分钟</span></div>
   <p id="oneReadout" role="status"></p>
   <label class="muted" id="oneSeek">拖动查看分钟 <input type="range" id="oneCursor" min="0" step="1"></label>
-  <p class="muted">常态基准为同一半天此前 30 分钟内非零成交额的中位数，少于 5 个有效值时留空。图中只显示量能倍数，模拟投入见视频放量模拟。</p>
+  <p class="muted">常态基准为同一半天此前 30 分钟内非零成交额的中位数，少于 5 个有效值时留空。图中只显示量能倍数，模拟投入见「国家队预估盈亏」。</p>
  </div>
  <div id="fiveView" hidden><!-- FIVE --></div>
 </section>
 <!-- DASHBOARD JS -->
 const dashboard=(()=>{
- let selected,summary,series,quote=null,analysis=null,notice='',view='daily',lastPoint='';
+ let selected,summary,series,quote=null,notice='',view='daily',lastPoint='';
  const scope=fs=>fs.length===1?fs[0][1]:new Set(fs.map(f=>f[2])).size===1?fs[0][2]:'全部 '+fs.length+' 只';
  const el=(id,str)=>$(id).textContent=str;
  const biggest=100;
@@ -45,7 +30,6 @@ const dashboard=(()=>{
   const r=ownership[c]?.[h?.d];
   return r&&h?.url&&reportedAnchors[c]?.some(x=>x.url===h.url&&x.d===h.d)&&sum(h.parts.map(p=>p[1]))===r.shares?r:null;
  }
- const daysText=s=>s.streak==null?'待核':(s.lower?'≥ ':'')+s.streak;
  // The published history goes back to July. For personal imports only the
  // short daily table applies, so that a missing user record is not backfilled.
  function prepare(fs){
@@ -104,7 +88,148 @@ const dashboard=(()=>{
   $('hideDays').onclick=()=>{button.click();button.focus()};
   target.onclick=e=>{const c=e.target.closest('[data-stock]')?.dataset.stock;if(c)choose(c,true)};
  }
+ // Date selection must never truncate the horizontal series or replace the focused bar.
+ const plotArea=$('bars'),scroller=$('barScroll');
+ let previousChart='',activeDate='',lastWidth=0,step=52;
+ function syncAxis(){
+  const max=Math.max(0,plotArea.scrollWidth-plotArea.clientWidth);
+  scroller.max=max;
+  scroller.value=Math.max(0,Math.min(max,Math.round(plotArea.scrollLeft)));
+  scroller.disabled=!max;
+  $('barPrev').disabled=+scroller.value<=1;
+  $('barNext').disabled=+scroller.value>=max-1;
+  const marks=plotArea.querySelectorAll('[data-date]');
+  const margin=step<46?15:20;
+  const first=Math.max(0,Math.ceil((+scroller.value+margin)/step-.5));
+  const end=Math.min(marks.length-1,Math.floor((+scroller.value+plotArea.clientWidth-margin)/step-.5));
+  const left=marks[first]?.dataset.date,right=marks[end]?.dataset.date;
+  const stride=step<46?2:1;
+  marks.forEach((mark,i)=>mark.classList.toggle('skipTick',i<first||i>end||(i!==first&&mark.dataset.date!==current&&(end-i)%stride!==0)));
+  if(left&&right)scroller.setAttribute('aria-valuetext',left+' 至 '+right);
+ }
+ function moveAxis(to){
+  plotArea.scrollLeft=to;
+  syncAxis();
+ }
+ function revealDate(){
+  const mark=plotArea.querySelector('[aria-pressed=true]');
+  if(!mark)return;
+  const x=+mark.dataset.x,w=plotArea.clientWidth,left=plotArea.scrollLeft;
+  if(x<left-1)moveAxis(x);else if(x+step>left+w+1)moveAxis(x+step-w);
+ }
+ function bars(fs){
+  const mode=$('chartunit').value==='money'?'money':'nav';
+  const points=days.map(d=>({d,...state(d,fs,mode),warn:fs.some(([c])=>delta(d,c).flag)}));
+  const w=plotArea.clientWidth;
+  const slots=w>=680?20:w>=476?14:Math.max(1,Math.floor(w/48));
+  step=Math.max(30,Math.floor(w/slots));
+  const key=JSON.stringify([step,mode,points]);
+  const rebuilt=key!==previousChart;
+  if(rebuilt){
+   const left=plotArea.scrollLeft,atEnd=!previousChart||left+plotArea.clientWidth>=plotArea.scrollWidth-1;
+   previousChart=key;
+   const limit=Math.max(.1,...points.flatMap(p=>p.net==null?[]:[p.pos,-p.neg]));
+   const width=step*points.length,zero=103,scale=85/limit;
+   const axis=[limit,0,-limit];
+   $('barAxis').innerHTML=axis.map(v=>'<span style="top:'+(zero-v*scale)+'px">'+fmt(v,1)+'</span>').join('');
+   const guides=axis.map(v=>'<path d="M0 '+(zero-v*scale)+'h'+width+'" stroke="'+(v?'#e0e8ee':'#95adbf')+'"/>').join('');
+   const cx=step/2,bw=Math.round(step*.64);
+   const rect=(v,fill)=>!v?'':'<rect x="'+(cx-bw/2)+'" y="'+(v>0?zero-Math.max(1,v*scale):zero)+'" width="'+bw+'" height="'+Math.max(1,Math.abs(v*scale))+'" rx="2" fill="'+fill+'"/>';
+   plotArea.innerHTML='<svg width="'+width+'" height="233" style="width:'+width+'px" role="group" aria-label="逐日净申赎，左右方向键切换日期">'+guides+
+    points.map(({d,pos,neg,net,warn,count,n},i)=>{
+     const label=d+(net==null?' 资料不足':' 净申购 '+fmt(pos)+'，净赎回 '+fmt(Math.abs(neg))+'，净额 '+signed(net)+' 亿元')+'，覆盖 '+count+'/'+n+(warn?'，含大幅变动待核':'');
+     const value=net==null?'<rect x="'+(cx-5)+'" y="99" width="10" height="8" fill="#a3b1bd"/>':rect(pos,'#a93429')+rect(neg,'#276287')||'<circle cx="'+cx+'" cy="103" r="2" fill="#536779"/>';
+     return '<g transform="translate('+i*step+' 0)" data-x="'+i*step+'" data-date="'+d+'" role="button" tabindex="-1" aria-label="'+esc(label)+'"><title>'+esc(label)+'</title><rect class="barMark" width="'+step+'" height="233" rx="4"/>'+value+
+       (warn?'<circle cx="'+cx+'" cy="201" r="4" fill="#b38732"/>':'')+'<text x="'+cx+'" y="224" text-anchor="middle"'+(step<46?' textLength="29" lengthAdjust="spacingAndGlyphs"':'')+'>'+d.slice(5)+'</text></g>';
+    }).join('')+'</svg>';
+   moveAxis(atEnd?plotArea.scrollWidth:left);
+  }
+  for(const mark of plotArea.querySelectorAll('[data-date]')){
+   const on=mark.dataset.date===current;
+   mark.setAttribute('aria-pressed',String(on));mark.setAttribute('tabindex',on?'0':'-1');
+  }
+  const p=points.find(p=>p.d===current);
+  $('barValues').innerHTML='<b>'+esc(current)+'</b>'+(p?.net==null?'<span>覆盖不足</span>':'<span class="up">净申购 '+fmt(p.pos)+'</span><span class="down">净赎回 '+fmt(Math.abs(p.neg))+'</span><b class="'+color(p.net)+'">净额 '+signed(p.net)+'</b>');
+  el('barhint','按'+(mode==='money'?'当日收盘价':'当日单位净值')+'折算（亿元）。左右滑动，点击选日。');
+  if(activeDate!==current){activeDate=current;revealDate()}
+  syncAxis();
+ }
+ function selectBar(d,focus=false){
+  const top=plotArea.getBoundingClientRect().top;
+  if(d!==current)changeDate(d);
+  if(focus)plotArea.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+  const shift=plotArea.getBoundingClientRect().top-top;
+  if(Math.abs(shift)>1)window.scrollBy({top:shift,behavior:'instant'});
+ }
+ plotArea.onclick=e=>{
+  const date=e.target.closest('[data-date]')?.dataset.date;
+  if(date){activeDate=date;selectBar(date)}
+ };
+ plotArea.onkeydown=e=>{
+  const d=e.target.closest('[data-date]')?.dataset.date;
+  if(!d)return;
+  const i=days.indexOf(d);
+  const index=({ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:days.length-1,Enter:i,' ':i})[e.key];
+  if(Number.isInteger(index)){e.preventDefault();selectBar(days[Math.max(0,Math.min(index,days.length-1))],true)}
+ };
+ plotArea.onscroll=syncAxis;
+ scroller.oninput=()=>moveAxis(+scroller.value);
+ $('barPrev').onclick=()=>moveAxis(plotArea.scrollLeft-step*Math.max(1,Math.floor(plotArea.clientWidth/step)-1));
+ $('barNext').onclick=()=>moveAxis(plotArea.scrollLeft+step*Math.max(1,Math.floor(plotArea.clientWidth/step)-1));
+ $('barLast').onclick=()=>{moveAxis(plotArea.scrollWidth);selectBar(days.at(-1))};
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{
+  if(lastWidth===plotArea.clientWidth)return;
+  lastWidth=plotArea.clientWidth;
+  if(selected)bars(selected);
+  revealDate();syncAxis();
+ }).observe(plotArea);
+
+ function timeLabel(t){
+  return new Date(t).toLocaleString('sv-SE',{timeZone:'Asia/Shanghai',hour12:false});
+ }
+ const refreshGroup=$('groupRefresh');
+ const resumeKey='etf-resume-groups-v1';
+ function refreshResult(msg){el('groupNotice',msg)}
+ refreshGroup.onclick=async()=>{
+  if(refreshGroup.disabled)return;
+  refreshGroup.disabled=true;refreshGroup.textContent='检查中…';
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
+  try{
+   const response=await fetch('../release.json?v='+Date.now(),{signal:ctl.signal,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+   if(!response.ok)throw Error();
+   const version=await response.json();
+   if(!dateCheck(version.etf)||!Number.isSafeInteger(version.etfChecked)||version.etf<initialPublic.latest||version.etfChecked<initialPublic.checked)throw Error();
+   if(version.etfChecked>initialPublic.checked||version.etf>initialPublic.latest){
+    // Adopt the complete release together, including any revised NAVs and the July ledger.
+    const v=String(Date.now());
+    try{sessionStorage.setItem(resumeKey,JSON.stringify({v,group:$('group').value,fund:$('fund').value,unit:$('chartunit').value,checked:version.etfChecked}))}catch{}
+    location.replace(location.pathname+'?v='+v+'#groupChanges');
+    return;
+   }
+   if(current!==days.at(-1))changeDate(days.at(-1));else groups(relevant());
+   moveAxis(plotArea.scrollWidth);
+   refreshResult(timeLabel(Date.now()).slice(-8)+' 已检查，暂无更新');
+  }catch{refreshResult('检查失败，已保留原数据。请稍后重试。')}
+  finally{clearTimeout(timer);refreshGroup.disabled=false;refreshGroup.textContent='刷新至最新'}
+ };
+ function restoreGroups(){
+  const reload=sessionStorage.getItem(resumeKey);
+  if(!reload)return;
+  sessionStorage.removeItem(resumeKey);
+  const state=JSON.parse(reload);
+  if(location.hash!=='#groupChanges'||new URLSearchParams(location.search).get('v')!==state.v)return;
+  for(const [id,value] of [['group',state.group],['fund',state.fund],['chartunit',state.unit]]){
+   if([...$(id).options].some(o=>o.value===value))$(id).value=value;
+   if(id==='group')listFunds(true);
+  }
+  changeDate(days.at(-1));moveAxis(plotArea.scrollWidth);
+  refreshResult(initialPublic.checked>=state.checked?'已读取最新发布的数据':'新数据同步中，请稍后刷新。');
+  $('groupChanges').scrollIntoView({block:'start'});
+ }
  function groups(fs){
+  el('groupDay','交易日 '+current);
+  el('groupChecked','后台核对 '+timeLabel(initialPublic.checked)+'（北京时间）'+(snapshots.daily.length?' · 含本地导入':''));
+  refreshResult('');
   const items=[...new Set(fs.map(f=>f[2]))].map(g=>{
    const group=fs.filter(f=>f[2]===g);
    return {g,...state(current,group,'nav'),flag:group.some(([c])=>delta(current,c).flag)};
@@ -118,20 +243,20 @@ const dashboard=(()=>{
  function table(fs){
   const rows=fs.filter(match).map(f=>{
    const c=f[0],item=delta(current,c);
-   return {f,c,item,value:priced(current,c,val(current,c)),net:priced(current,c,item.n,'nav'),a:getAnchor(c),s:stats([f])};
+   return {f,c,item,value:priced(current,c,val(current,c)),net:priced(current,c,item.n,'nav'),a:getAnchor(c)};
   });
   const sort=$('order').value;
-  const order=x=>sort==='total'?x.value:sort==='streak'?x.s.streak:x.net==null?null:Math.abs(x.net);
+  const order=x=>sort==='total'?x.value:x.net==null?null:Math.abs(x.net);
   rows.sort((a,b)=>sort==='code'?a.c.localeCompare(b.c):(order(b)??-1)-(order(a)??-1));
   el('scope',current+' · '+rows.length+' / '+fs.length+' 只 · 点击基金查看逐日明细及盘中信号');
-  $('rows').innerHTML=rows.map(({f,c,item,value,net,a,s})=>{
+  $('rows').innerHTML=rows.map(({f,c,item,value,net,a})=>{
    const share=ratio(c,a);
    return '<tr><td><button data-code="'+c+'">'+esc(f[1])+'</button><small>'+c+' · '+esc(f[2])+'</small></td>'+
     '<td class="'+color(net)+'">'+money(net)+(item.flag?'<small class="flag">待核</small>':net==null?'<small>暂缺</small>':'')+'</td>'+
-    '<td>'+daysText(s)+(s.flagged?'<small class="flag">含待核日</small>':'')+'</td><td>'+fmt(value)+'</td>'+
+    '<td>'+fmt(value)+'</td>'+
     '<td>'+(anchorTotal(a)!=null?reportLink(a,fmt(anchorTotal(a)))+'<small>'+a.d+'</small>':'<span class="muted">暂无点名披露</span>')+'</td>'+
     '<td>'+(share?reportLink(share,fmt(share.ratio)+'%'):'—')+'</td></tr>';
-  }).join('')||'<tr><td colspan="6">没有匹配的 ETF</td></tr>';
+  }).join('')||'<tr><td colspan="5">没有匹配的 ETF</td></tr>';
  }
  function choose(c,scroll){
   if(!funds.some(f=>f[0]===c))return;
@@ -161,38 +286,18 @@ const dashboard=(()=>{
   if(k==='five')drawMinute();
   if(k==='one')plot();
  }
- const period=p=>p.first===p.end?minuteLabel(p.end):minuteLabel(p.first)+'–'+minuteLabel(p.end);
- function peak(){
-  const p=analysis?.[$('resWindow').value];
-  el('resValue',p?p.count+' / 4':'待观察');
-  el('resInfo',!p?'等待完整窗口':p.count?period(p)+' · '+p.names.join('、'):'所选窗口尚无核心宽基命中');
-  const one=$('resWindow').value==='one';
-  const late=one?analysis?.lateOne:analysis?.late;
-  el('syncStrip',!quote?'暂无完整信号数据。':!late?(one?'尾盘共振从 14:31 起按单分钟统计。':'尾盘共振从 14:35 起按连续 5 分钟统计。'):late.count?(one?'尾盘 1 分钟共振峰值　':'尾盘 5 分钟共振峰值　')+period(late)+'　'+late.names.join('、')+'（'+late.count+'/4） · 命中成交 '+fmt(late.amount/1e8)+' 亿元':'尾盘暂无核心宽基放量');
- }
  function signal(d,note){
-  notice=note;
+  notice=note||'';
   if(checkActivity(d,funds.map(f=>f[0])))quote=d;
-  const ok=quote&&quote.date===d.date&&quote.asOf===d.asOf;
-  const observed=quote?.date;
-  analysis=quote?signalMetrics(quote.activity.byCode,funds,selected.map(f=>f[0])):null;
-  const time=quote?observed+' '+quote.asOf+' 北京时间':'等待完整的一分钟行情';
-  el('signalTime',time+' · '+escScope()+(ok?'':' · 新记录不完整')+(notice.includes('保留')?' · '+notice:''));
-  const total=analysis?.total;
-  el('tailRatio',analysis?.ratio!=null?fmt(analysis.ratio)+'%':!quote?'待更新':quote.asOf<'14:31'?'未到尾盘':'无放量');
-  el('tailInfo',!quote?'最新完整记录暂缺':quote.asOf<'14:31'?'14:31 起统计最后半小时':total?'尾盘 '+fmt(analysis.tail/1e8)+' 亿 / 当日 '+fmt(total/1e8)+' 亿':'尚无已确认脉冲');
-  el('streakValue',daysText(summary)+(summary.streak==null?'':' 日'));
-  el('streakInfo','截至 '+current+' 清算'+(summary.flagged?' · 含 '+summary.flagged+' 日待核':'')+(summary.lower?' · 更早记录不足':''));
-  peak();if(view==='one')plot();
+  if(view==='one')plot();
  }
- function escScope(){return '范围为'+scope(selected)+'，共振固定观察四类宽基'}
  function plot(){
   const c=detailCode(),row=quote?.activity.byCode[c];
   $('oneSeek').hidden=$('oneKey').hidden=!row;
   if(!row){el('oneStatus','等待该基金的一分钟行情');$('strength').replaceChildren();el('oneReadout','');return}
   const data=row.strength,hits=new Map(row.hits),max=Math.max(1,...data);
   const key=c+quote.date;
-  el('oneStatus',quote.date+' '+quote.asOf+' · 已命中 '+hits.size+' 分钟 · 最新分时');
+  el('oneStatus',quote.date+' '+quote.asOf+' · 已命中 '+hits.size+' 分钟 · 最新分时'+(notice.includes('保留')?' · '+notice:''));
   const x=i=>50+2.98*i;
   const bars=data.map((v,i)=>v==null?'':'<rect x="'+x(i)+'" y="'+(170-146*v/max)+'" width="2.56" height="'+(v>0?Math.max(1,146*v/max):0)+'" fill="'+(hits.has(i)?'#a93429':'#276287')+'"><title>'+minuteLabel(i)+' · '+fmt(v)+' 倍</title></rect>').join('');
   $('strength').innerHTML='<svg role="img" aria-label="每分钟成交额相对常态基准的倍数" viewBox="0 -13 790 230"><rect x="'+x(210)+'" y="14" width="90" height="156" fill="#fff7df"/><path d="M50 24H765M50 170H765M407 24V170" stroke="#c1d0da" stroke-dasharray="4 4"/><text x="49" y="13">'+fmt(max,1)+' 倍</text>'+bars+'<path id="oneMarker" stroke="#8d660f" stroke-width="1.6"/>'+[[0,'09:31'],[60,'10:31'],[120,'午间'],[180,'14:01'],[233,'15:00']].map(([i,label])=>'<text x="'+x(i)+'" y="203" text-anchor="middle">'+label+'</text>').join('')+'</svg>';
@@ -214,6 +319,7 @@ const dashboard=(()=>{
  function remember(){try{sessionStorage.setItem('etf-restore-view',JSON.stringify([detailCode(),current,view]))}catch{}}
  function restore(){
   try{
+   restoreGroups();
    const v=sessionStorage.getItem('etf-restore-view');
    if(!v)return;
    sessionStorage.removeItem('etf-restore-view');
@@ -223,12 +329,12 @@ const dashboard=(()=>{
   }catch{}
  }
  $('detailSelect').onchange=e=>choose(e.target.value,false);
- $('resWindow').onchange=peak;
+
  for(const btn of $('detailTabs').children)btn.onclick=()=>tab(btn.dataset.view);
  $('videoJump').onclick=e=>{
   e.preventDefault();$('reviewData').open=true;
   if($('pulseDec21'))$('pulseDec21').open=true;
   $('pulseCompare').scrollIntoView({block:'start'});
  };
- return {prepare,stats,kpi,bindDays,groups,table,ratio,detail,signal,remember,restore};
+ return {prepare,bars,kpi,bindDays,groups,table,ratio,detail,signal,remember,restore};
 })();

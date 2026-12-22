@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {seriesStats,signalMetrics,minuteLabel,checkActivity} from './market-metrics.mjs';
+import {seriesStats,minuteLabel,checkActivity} from './market-metrics.mjs';
 const source=f=>readFileSync(new URL(f,import.meta.url),'utf8');
 const ratios=JSON.parse(source('anchor-ratios.json'));
 for(const entries of Object.values(ratios))for(const r of Object.values(entries)){
@@ -9,7 +9,7 @@ for(const entries of Object.values(ratios))for(const r of Object.values(entries)
 }
 const ui=source('dashboard.html');
 const [panels,code]=ui.split('<!-- DASHBOARD JS -->');
-const script=[seriesStats,minuteLabel,checkActivity,signalMetrics].map(f=>f.toString()).join('\n')+
+const script=[seriesStats,minuteLabel,checkActivity].map(f=>f.toString()).join('\n')+
  '\nconst ownership='+JSON.stringify(ratios).replaceAll('<','\\u003c')+';\n'+code;
 export function enhanceEtf(input){
  let html=input.replace(/\r\n/g,'\n');
@@ -34,23 +34,23 @@ export function enhanceEtf(input){
  sub(stats,stats+'<section id="inspectDays" class="card" hidden></section>');
  sub('<div class="note"><strong>公开数据看不到国家队账户的逐日持仓。</strong> ETF 份额增减反映所有投资者合计的净申赎，盘中放量也不能识别买家。两类信号不加到披露持仓上。</div>',
  '<div class="note">份额变化反映全市场净申赎。盘中放量无法识别买方，模拟结果不代表国家队实际持仓。</div>');
- sub('<button class="primary" id="refresh">刷新整页</button>','<a href="#holdings">持仓与增减 ↓</a><a href="#signals">盘中信号 ↓</a>');
+ sub('<button class="primary" id="refresh">刷新整页</button>','<a href="#holdings">持仓与增减 ↓</a><a href="#settlement">逐日申赎 ↓</a>');
  cut("$('refresh').onclick=", "$('intraday').onclick=");
- sub('口径与上方默认柱图一致。','按净申赎从大到小排列。');
+ sub('<section class="card"><h2>当日分组变化</h2>',`<section id="groupChanges" class="card">
+  <div class="sect"><h2>当日分组变化</h2><button id="groupRefresh" type="button" title="检查最新清算数据并返回最新交易日">刷新至最新</button></div>
+  <div id="groupClock"><b id="groupDay"></b><span id="groupChecked"></span></div>
+  <div id="groupNotice" role="status"></div>`);
+ sub('亿元 · 按当日单位净值折算；口径与上方默认柱图一致。','按基金净值折算，净申赎从高到低（亿元）。');
  sub('<div id="groups"','<div class="groupAxis"><span>净赎回</span><span>0</span><span>净申购</span></div><div id="groups"');
  sub('<section class="card"><div class="sect"><div><h2>ETF 持仓','<section id="holdings" class="card"><div class="sect"><div><h2>ETF 持仓');
- sub('<option value="total">场内市值估算</option>','<option value="total">场内市值估算</option><option value="streak">连续净申购天数</option>');
  sub('<div class="tbl"><table><thead><tr><th>ETF（点击看逐日明细）</th><th>指数</th><th>场内市值估算<br>亿元</th><th>净申赎折算金额<br>亿元</th><th>汇金披露持仓估值<br>亿元</th>',
- '<p class="muted">场内市值按所选日收盘价计算。汇金持仓按报告期末净值估算，占比按同期基金总份额计算，不能直接与今天的市值比较。</p><div class="tbl" tabindex="0" role="region" aria-label="ETF 持仓及申赎"><table><thead><tr><th>ETF / 指数</th><th>当日净申赎<br>亿元</th><th>连续净申购<br>交易日</th><th>场内市值估算<br>亿元 · 所选日</th><th>汇金历史估值<br>亿元 · 报告期末</th><th>汇金历史占比<br>占期末总份额</th>');
- sub('<div class="sect" id="pnTools">','<details class="holdFold"><summary>逐只 ETF 盈亏与权重</summary><div class="sect" id="pnTools">');
- sub('<details class="muted" id="pnExplain">','</details><details class="muted" id="pnExplain">');
+ '<p class="muted">场内市值按所选日收盘价计算。汇金持仓按报告期末净值估算，占比按同期基金总份额计算，不能直接与今天的市值比较。</p><div class="tbl" tabindex="0" role="region" aria-label="ETF 持仓及申赎"><table><thead><tr><th>ETF / 指数</th><th>当日净申赎<br>亿元</th><th>场内市值估算<br>亿元 · 所选日</th><th>汇金历史估值<br>亿元 · 报告期末</th><th>汇金历史占比<br>占期末总份额</th>');
  sub('<div class="sect pulseTools">','<div class="videoJump"><a href="#pulseCompare" id="videoJump">查看视频对照</a></div><div class="sect pulseTools">');
  sub('<div class="sect pulseTools">\n   <h3 id="pulseEventTitle">','<details class="holdFold"><summary>逐笔脉冲与导出</summary><div class="sect pulseTools">\n   <h3 id="pulseEventTitle">');
  sub('<p class="muted" id="pulseEventNote"></p>','<p class="muted" id="pulseEventNote"></p></details>');
  sub('<footer>',panels.replace('<!-- FIVE -->',()=>legacy)+july+
   '<details class="card" id="reviewData"><summary>校验详情与数据管理</summary><p class="muted">盘后校验、视频对照、数据来源及 <a href="#dataSetup" id="dataSetupLink">CSV 导入</a></p>'+
   audit+video+sourceInfo+'</details><footer>');
- sub(" $('barhint').textContent=", " if($('bars').clientWidth<$('bars').scrollWidth)$('bars').scrollLeft=$('bars').scrollWidth;\n $('barhint').textContent=");
  sub('const renderPulse=(()=>{',script+'\nconst renderPulse=(()=>{');
  sub("if(Math.abs(now-prev)/prev>.35)return {n:null,why:'份额大变动待核'};","if(Math.abs(now-prev)/prev>.35)return {n:now-prev,flag:true,why:'份额变动超过 35%，待核'};");
  sub("const diffs=days.filter(d=>d<=current).slice(-20).map(d=>state(d,fs,'nav').net);","dashboard.prepare(fs);");
@@ -62,13 +62,21 @@ export function enhanceEtf(input){
  cut('function renderDetail(){','function minuteChart(', "function renderDetail(){dashboard.detail()}\n");
  sub('const pass=st.count===st.n', 'const warn=fs.some(f=>delta(current,f[0]).flag);const pass=st.count===st.n');
  sub("pass?'盘后数据已校验'", "pass?(warn?'加总一致 · 大幅变动待核':'盘后数据已校验')");
- sub("const data=x.net==null?", "const flagged=fs.some(f=>delta(d,f[0]).flag);const data=x.net==null?");
- sub("esc(label)+'</title><rect", "esc(label+(flagged?' · 大幅变动待核':''))+'</title><rect");
- sub("'+data+((i%", "'+data+(flagged?'<circle cx=\"'+cx+'\" cy=\"218\" r=\"4.5\" fill=\"#b38732\"/>':'')+((i%");
- sub("覆盖不足</span></div><div id=\"bars\">",'覆盖不足</span><span style="--c:#b38732">大幅变动待核</span></div><div id="bars">');
+ sub('<div class="split"><section class="card"><div class="sect"><h2>逐日净申购','<div class="split" id="settlement"><section class="card" id="dailyChart"><div class="sect"><h2>逐日净申购');
+ sub('覆盖不足</span></div><div id="bars"></div>',`覆盖不足</span><span style="--c:#b38732">大幅变动待核</span></div>
+  <div id="barValues" aria-live="polite"></div>
+  <div class="chartPlot"><div id="barAxis" aria-hidden="true"></div><div id="bars" role="group" aria-label="按日查看净申赎"></div></div>
+  <div id="barNav">
+   <button id="barPrev" type="button" aria-label="向前滚动日期">‹</button>
+   <input id="barScroll" aria-label="横向滚动日期轴" type="range" min="0" step="1" value="0">
+   <button id="barNext" type="button" aria-label="向后滚动日期">›</button>
+   <button id="barLast" type="button">最新</button>
+  </div>`);
+ cut('function renderBars(fs){','function renderAudit(', "function renderBars(fs){dashboard.bars(fs)}\n");
+ cut("$('bars').onclick=", "const roster=", '');
  sub("绝对变动超过前一日 35% 的记录标为待核，先排查拆并份额。","变动幅度超过 35% 的记录按原始份额纳入并标黄，需排查拆并份额等因素。");
- sub("'historical_disclosure_status'","'historical_disclosure_status','reported_huijin_pct','net_subscription_streak_days'");
- sub("'暂无可用披露，不代表持仓为零']);","'暂无可用披露，不代表持仓为零',dashboard.ratio(f[0],h)?.ratio,dashboard.stats([f],d).streak]);");
+ sub("'historical_disclosure_status'","'historical_disclosure_status','reported_huijin_pct'");
+ sub("'暂无可用披露，不代表持仓为零']);","'暂无可用披露，不代表持仓为零',dashboard.ratio(f[0],h)?.ratio]);");
  sub("$('intraday').onclick=()=>window.location.reload();","$('intraday').onclick=()=>{dashboard.remember();window.location.reload()};dashboard.restore();");
  sub('<footer>', '<style>'+source('dashboard.css')+'</style><footer>');
  return html;

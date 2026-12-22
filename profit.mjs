@@ -138,12 +138,11 @@ export async function addProfit(flow,e,prior,site,current){
  assert(!prior?.navThrough||last(nav)>=prior.navThrough);
  const raw=JSON.stringify(nav);
  current.navHash=digest(raw);current.navThrough=last(nav);
- const [markup,script]=(await readFile(new URL('./profit-panel.html',import.meta.url),'utf8')).split('<!-- PROFIT SCRIPT -->');
- let html=flow.html;
- const before='<section class="card" id="july"',start='const renderFlow=(()=>{',end='renderAudit(fs);renderFlow();';
- for(const s of [before,start,end])assert(html.includes(s));
- html=html.replace(before,()=>markup+before)
-  .replace(start,()=>simulate.toString()+'\n'+script.replace('/*NAV_BOOK*/',()=>raw)+'\n'+start)
-  .replace(end,end+'renderProfit();');
+ // NAV and distributions remain part of the pulse archive, without a second
+ // fixed-holdings portfolio or its full NAV book on the public page.
+ const markup=await readFile(new URL('./profit-panel.html',import.meta.url),'utf8');
+ const before='<section class="card" id="july"';
+ assert(flow.html.includes(before));
+ const html=flow.html.replace(before,()=>markup+before);
  return {html,raw};
 }

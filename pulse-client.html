@@ -1,4 +1,6 @@
-<div class="sect" id="pulseBar">
+<div class="sect pnModes">
+ <h2 id="pnTitle">国家队预估盈亏</h2>
+ <div class="sect" id="pulseBar">
  <label for="pulseModel">估算口径 <select id="pulseModel">
   <option value="full">一分钟放量模拟</option>
   <option value="legacy">原版 · 滚动基准</option>
@@ -14,11 +16,15 @@
   <option value="2026-12-04">分时对照 · 12 月 4 日</option>
   <option value="2026-11-26">浮亏日 · 11 月 26 日</option>
   <option value="2026-11-27">反弹日 · 11 月 27 日</option>
+  <optgroup id="pulseDates" label="逐日回看"></optgroup>
  </select></label>
  <button type="button" id="pulseUpdate">更新估算</button>
+ </div>
 </div>
 <p id="pulseHypothesis" class="muted"></p>
 <style>
+#pulseBar{min-width:0}
+#pulseBar button{white-space:nowrap;min-width:80px}
 #pulseBar label{display:flex;gap:8px;align-items:center;min-width:0;color:var(--dim)}
 #pulseEnd,#pulseModel,#pulseUpdate{padding:6px 9px;min-height:36px;font-size:14px;max-width:100%}
 #pulseHypothesis{padding:8px 12px;margin:10px 0 4px;background:#f2f6fa;border-radius:6px;line-height:1.65}
@@ -45,6 +51,7 @@
 </style>
 <style>
 @media(max-width:660px){
+ #pulseBar{width:100%}
  #pulseBar label:first-child{flex:0 0 100%;display:flex;gap:10px}
  #pulseModel{flex:1;min-width:0;font-size:13px}
  #pulseCompare td,#pulseCompare th{font-size:13px;padding:6px}
@@ -66,10 +73,11 @@ const renderPulse=(()=>{
  const minuteApi="https://kevin-etf-pulse.vercel.app/api/minute";
  let archive=/*CLOSED*/,quote=/*CURRENT*/;
  const api='https://kevin-etf-pulse.vercel.app/api/pulse',rosterCodes=archive.codes;
- const tab=$('pnPulseMode'),fixed=$('pnFixedMode'),endSelect=$('pulseEnd'),refresh=$('pulseUpdate');
+ const endSelect=$('pulseEnd'),refresh=$('pulseUpdate');
+ const knownDates=new Set(Array.from(endSelect.options,o=>o.value));
  const scenario=$('pulseModel');
  const model=(b,choice)=>choice==='full'?{...b,label:'一分钟放量模拟',replay:true,byNav:true,full:true}:pulseScenario(b,choice);
- let active=false,running=false,notice='',lastGlobal='',lastPull=0;
+ let running=false,notice='',lastScope='',lastPull=0;
  const asDate=()=>new Date(Date.now()+28800000).toISOString();
  const latest=()=>archive.days.at(-1).date;
  const book=()=>scenario.value==='full'?minuteBook():quote&&quote.priorDate===latest()?{...archive,days:archive.days.concat(quote)}:archive;
@@ -178,7 +186,7 @@ const renderPulse=(()=>{
     '<p class="muted">单独移除三只 ETF 的金额目标后，平均绝对误差为 '+fmt(mae(fit.withoutFunds,[114,69,62]),2)+' 亿元。校准仍使用同期数据，无法确认实际买家和成交。</p>'+
     '<button type="button" data-cut="2026-12-04">查看 12 月 4 日模拟持仓</button></details>';
   for(const el of $('pulseCompare').querySelectorAll('[data-cut]'))el.onclick=()=>{
-   scenario.value='full';selectDate(el.dataset.cut);switchTo(true);$('pulseBar').scrollIntoView({block:'center'});
+   scenario.value='full';endSelect.value=el.dataset.cut;paint();$('pulseBar').scrollIntoView({block:'center'});
   };
  }
  $('pulseRule').innerHTML='<h4>一分钟放量模拟</h4><p>自 2026 年 10 月 15 日起，25 只 ETF 均按分钟结束时间识别。跳过开盘集合竞价及 09:31。上午和下午分开，用前 30 分钟内至少 5 笔非零成交额的中位数作基准。单分钟成交至少 0.05 亿并超过基准的 1.75 倍时计入候选，间隔不超过 15 分钟的同基金候选合并。</p>'+
@@ -194,8 +202,12 @@ const renderPulse=(()=>{
   '<p>上版分时校准仅对 12 月 4 日当天有脉冲的 5 只 ETF 使用一分钟量价。将每分钟归入相应五分钟段，按该分钟最高价模拟，成交额与份额上限均为 98%。优先分配给多只基金同时放量的时段。不同数据源全天成交份额相符，分段有差异。其余日期和后续交易日仍用五分钟数据。</p>'+
   '<p>其余模式用新浪财经五分钟行情和未复权场内价估值。各模式均假设只买不卖、无交易费用，分红不再投入。盘后按腾讯日线复核，量差超过 1% 标记，超过 3%、收盘价不符、单只单日缺段超过 4 个或缺少净值校验时暂缓确认。分红随原有净值档案更新。行情可能延迟。</p>';
  function paint(){
-  if(!active)return;
   const b=book(),until=endSelect.value==='auto'?b.days.at(-1).date:endSelect.value;
+  for(const {date} of b.days){
+   if(knownDates.has(date))continue;
+   knownDates.add(date);
+   $('pulseDates').prepend(new Option(date,date));
+  }
   const provisional=b.days.at(-1).status!=='closed'&&until>=b.days.at(-1).date;
   const msg=endSelect.value==='auto'?
    [scenario.value==='full'?(minuteNotice||'盘中每分钟检查已结束的一分钟行情。'):notice||'盘中每分钟检查，仅纳入已结束的五分钟段。',provisional?(b.days.at(-1).marketChecked?'收盘价已核，分红待净值更新后复核。':'当日分红和行情待盘后复核。'):''].filter(Boolean).join(' '):'历史回看 · 截止日固定，选择「最新行情」恢复更新。';
@@ -214,19 +226,12 @@ const renderPulse=(()=>{
   drawPulse(model(b,scenario.value),relevant(),until,msg);
   compare();
  }
- function selectDate(value){
-  $('pulseExtra')?.remove();
-  if(!Array.from(endSelect.options).some(o=>o.value===value)){
-   const opt=new Option('上方所选日 · '+value,value);opt.id='pulseExtra';endSelect.add(opt);
-  }
-  endSelect.value=value;
- }
  function render(){
-  if(lastGlobal!==current){
-   selectDate(current===days.at(-1)?'auto':current);
-   lastGlobal=current;
-  }
-  paint();drawSignals();
+  // The settlement chart has its own date cursor. Only fund selection is
+  // shared with the simulation, which can be newer than the last settlement.
+  const scope=JSON.stringify(relevant());
+  if(scope!==lastScope){paint();lastScope=scope}
+  drawSignals();
  }
  async function read(url,timeout){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),timeout);
@@ -278,7 +283,6 @@ const renderPulse=(()=>{
   const query=weekday>0&&weekday<6&&clock>='09:31'&&today>fresh.days.at(-1).date;
   const market=query&&((clock<='11:32')||(clock>='13:01'&&clock<='15:03'));
   if(!force&&Date.now()-minuteLast<(market?55000:query?300000:1800000))return;
-  $('signalRefresh').disabled=true;
   minuteRun=true;minuteLast=Date.now();refresh.disabled=true;refresh.textContent='更新中…';
   try{
    const [history,live]=await Promise.allSettled([
@@ -314,7 +318,6 @@ const renderPulse=(()=>{
   }catch{minuteNotice='行情不完整或交易日不连续，保留最近可用记录。'}
   finally{
    minuteRun=false;refresh.disabled=running;refresh.textContent=running?'更新中…':'更新估算';
-   $('signalRefresh').disabled=false;
    drawSignals();if(scenario.value==='full'&&endSelect.value==='auto')paint();
   }
  }
@@ -325,7 +328,7 @@ const renderPulse=(()=>{
  }
  async function pull(force=false){
   if(scenario.value==='full')return pullFull(force);
-  if(!active||running||document.hidden||endSelect.value!=='auto'||!/^https?:$/.test(location.protocol))return;
+  if(running||document.hidden||endSelect.value!=='auto'||!/^https?:$/.test(location.protocol))return;
   const now=asDate(),today=now.slice(0,10),clock=now.slice(11,16),weekday=new Date(now).getUTCDay();
   const market=weekday>0&&weekday<6&&((clock>='09:35'&&clock<='11:36')||(clock>='13:05'&&clock<='15:06'));
   const pending=today>latest()&&clock>='15:06'&&weekday>0&&weekday<6;
@@ -352,17 +355,9 @@ const renderPulse=(()=>{
   }catch{notice='记录缺失或交易日不连续，保留最近可用记录。'}
   finally{running=false;refresh.disabled=minuteRun;refresh.textContent=minuteRun?'更新中…':'更新估算';paint()}
  }
- function switchTo(v){
-  active=v;
-  $('pnFixed').hidden=v;$('pnPulse').hidden=!v;
-  fixed.setAttribute('aria-pressed',String(!v));tab.setAttribute('aria-pressed',String(v));
-  if(v){render();void pull(true)}else renderProfit();
- }
- tab.onclick=()=>switchTo(true);fixed.onclick=()=>switchTo(false);
  scenario.onchange=()=>{paint();void pull(true)};
  endSelect.onchange=()=>{paint();void pull(true)};
- refresh.onclick=()=>{selectDate('auto');paint();void pull(true)};
- $('signalRefresh').onclick=()=>void pullFull(true);
+ refresh.onclick=()=>{endSelect.value='auto';paint();void pull(true)};
  const poll=()=>{
   void pullFull(false);
   if(scenario.value!=='full')void pull();
@@ -375,10 +370,10 @@ const renderPulse=(()=>{
  if(hashes[location.hash]){
   setTimeout(()=>{
    scenario.value=hashes[location.hash];
-   if(location.hash==='#pulse-video'||location.hash.endsWith('-cut'))selectDate('2026-12-21');
+   if(location.hash==='#pulse-video'||location.hash.endsWith('-cut'))endSelect.value='2026-12-21';
    const date={'#pulse-dec4':'2026-12-04','#pulse-nov26':'2026-11-26','#pulse-nov27':'2026-11-27'}[location.hash];
-   if(date)selectDate(date);
-   switchTo(true);
+   if(date)endSelect.value=date;
+   paint();void pull();
    const dec4=location.hash==='#pulse-dec4';
    if(dec4){$('reviewData').open=true;$('pulseDec4').open=true;}
    (dec4?$('pulseDec4'):$('profit')).scrollIntoView({block:'start'});

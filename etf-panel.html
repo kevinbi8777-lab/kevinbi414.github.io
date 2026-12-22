@@ -5,7 +5,7 @@
  </div>
  <div class="muted" id="flowScope"></div>
  <div id="flowTotals" aria-live="polite"></div>
- <div class="muted" id="flowNote">按每日份额变化与当日净值折算，涵盖所有投资者，无法单独确认国家队增持额。</div>
+ <div class="muted" id="flowNote">累计净额 = 净申购合计 − 净赎回合计。逐只 ETF 按天计算，份额减少时用减少的份额乘以当天单位净值，计入净赎回合计。数据覆盖全市场，无法据此确定国家队减仓或盈亏。</div>
  <div class="sect" id="flowTools">
   <div id="flowTabs" role="group" aria-label="明细视图">
    <button type="button" id="flowFunds" aria-pressed="true">基金汇总</button><button type="button" id="flowDaily" aria-pressed="false">逐日明细</button>
@@ -21,7 +21,7 @@
   <table><thead id="flowHead"></thead><tbody id="flowBody"></tbody></table>
  </div>
  <details class="muted" id="flowExplain"><summary>计算方法与数据来源</summary>
-  <p>以 2026 年 6 月 30 日清算份额为起点。逐只基金当日净额 =（当日份额 − 前一交易日份额）× 当日单位净值。正值计入累计增加额，负值的绝对值计入累计减少额。累计净额为两者之差，先按分加总再展示为亿元。逐日正负净额无法还原基金的实际申购、赎回流水。</p>
+  <p>以 2026 年 6 月 30 日清算份额为起点。逐只基金当日净额 =（当日份额 − 前一交易日份额）× 当日单位净值。正值计入净申购合计，负值取绝对值计入净赎回合计。即使当天所有基金相抵后为净申购，个别基金的净赎回也会计入。累计净额为两者之差，先按分加总再展示为亿元。逐日正负净额无法还原基金的实际申购、赎回流水。</p>
   <p>本表采用公开清算数据，跟随上方的指数和基金筛选。表内可独立回看历史截止日，个人 CSV 只影响原看板。<span id="flowLarge"></span> 单日份额变化超过 35% 的记录按公告份额折算，并单独标记待核。遇到疑似拆分或缺失交易日时保留最近完整累计。</p>
   <p>历史份额来自<a href="https://www.sse.com.cn/market/funddata/volumn/etfvolumn/" target="_blank" rel="noopener">上交所</a>和<a href="https://github.com/wj624/national-team-etf-flow/blob/main/_etf_shares_cache.json" target="_blank" rel="noopener">深交所数据公开存档</a>，后续随沪深清算快照更新。单位净值采用<a href="https://fundf10.eastmoney.com/jjjz_510300.html" target="_blank" rel="noopener">天天基金历史净值</a>。</p>
  </details>
@@ -161,11 +161,11 @@ const renderFlow=(()=>{
   const label=active.length===1?active[0][0]+' · '+active[0][1]:($('group').value||'全部指数')+' · '+cells.length+' 只 ETF';
   $('flowScope').innerHTML=first+' 至 '+end+' · '+series.length+' 个交易日　<span>'+esc(label)+'</span>';
   const block=(title,v,cls,sign)=>'<div><span>'+title+'</span><strong class="'+cls+'">'+amount(v,sign)+'</strong></div>';
-  $('flowTotals').innerHTML=block('累计净额（亿元）',running.net,color(running.net),true)+block('累计增加额（亿元）',running.plus,'up')+block('累计减少额（亿元）',running.minus,'down');
+  $('flowTotals').innerHTML=block('累计净额（亿元）',running.net,color(running.net),true)+block('净申购合计（亿元）',running.plus,'up')+block('净赎回合计（亿元）',running.minus,'down');
   $('flowLarge').textContent='当前范围有 '+running.flags+' 笔单日份额变动超过 35%。';
   const lag=latest<initialPublic.latest?'累计更新至 '+latest+'，后续记录待核。':'';
   $('flowGuide').textContent=lag+(daily?'点日期查看截至当天的基金汇总。':'点基金名称查看逐日明细。')+'单位为亿元。';
-  const headings=daily?['交易日','当日净额','累计净额','累计增加','累计减少','当日增加','当日减少','当日大额变动']:['基金名称 / 代码','当日净额','累计净额','累计增加','累计减少','指数','大额变动'];
+  const headings=daily?['交易日','当日净额','累计净额','净申购合计','净赎回合计','当日净申购','当日净赎回','当日大额变动']:['基金名称 / 代码','当日净额','累计净额','净申购合计','净赎回合计','指数','大额变动'];
   $('flowHead').innerHTML='<tr>'+headings.map(t=>'<th scope="col">'+t+'</th>').join('')+'</tr>';
   const flagText=n=>n?n+' 笔超过 35%':'';
   $('flowBody').innerHTML=daily?series.slice().reverse().map(x=>
@@ -191,7 +191,7 @@ const renderFlow=(()=>{
   if(t?.dataset.flowDate){end=t.dataset.flowDate;selected='';view='fund';draw()}
  };
  $('flowExport').onclick=()=>{
-  const lines=[['交易日','基金代码','基金名称','指数','当日净额（亿元）','累计净额（亿元）','累计增加额（亿元）','累计减少额（亿元）','备注','范围当日净额（亿元）','范围累计净额（亿元）']];
+  const lines=[['交易日','基金代码','基金名称','指数','当日净额（亿元）','累计净额（亿元）','净申购合计（亿元）','净赎回合计（亿元）','备注','范围当日净额（亿元）','范围累计净额（亿元）']];
   const dayMap=new Map(series.map(x=>[x.d,x]));
   const exact=x=>(x<0?'-':'')+Math.floor(Math.abs(x)/1e10)+'.'+String(Math.abs(x)%1e10).padStart(10,'0');
   let prev='';
