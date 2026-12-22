@@ -11,6 +11,7 @@ import {withFlow} from './flows.mjs';
 import {addProfit} from './profit.mjs';
 import {addPulse} from './pulse.mjs';
 import {alignRadar} from './radar-windows.mjs';
+import {yangpuPages} from './yangpu.mjs';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
 const run=promisify(execFile);
 const origin='https://kevin-market-radar.vercel.app';
@@ -147,6 +148,7 @@ async function previous(){
 }
 async function build(){
  const prior=await previous();
+ const yangpu=yangpuPages(site);
  // Ask the existing public backend to finish its staged update. Never expose its URL to visitors.
  const result=!process.env.GITHUB_ACTIONS&&process.argv.includes('--read-only')?null:await json('/close-check').catch(()=>{
   console.warn('Update request timed out. Verify the last committed snapshot for each page.');
@@ -201,7 +203,8 @@ async function build(){
   assert(pages[section+'/index.html'].includes('href="'+base+file+'"'));
  }
  for(const p of ['icon.svg','icon-192.png','icon-512.png','favicon.ico'])pages[p]=await get('/'+p,true);
- for(const folder of ['etf','radar','check','icons'])await mkdir(join(root,folder),{recursive:true});
+ Object.assign(pages,await yangpu);
+ for(const folder of ['etf','radar','check','icons','yangpu'])await mkdir(join(root,folder),{recursive:true});
  for(const [p,content] of Object.entries(pages))await writeFile(join(root,p),content);
  console.log(JSON.stringify(current));
 }
