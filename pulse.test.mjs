@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {codes,slots,frame,scan,makeDay,pulseResult} from './pulse-core.mjs';
+import {codes,slots,frame,scan,makeDay,pulseResult,confirmZeroSlots} from './pulse-core.mjs';
 import {live} from './pulse-feed.mjs';
 import {validatePulse,extendPulse} from './pulse.mjs';
 const file=s=>JSON.parse(readFileSync(new URL(s,import.meta.url)));
@@ -57,9 +57,44 @@ test('video window backfill, independent calculation and day append idempotence'
  const r=pulseResult(seed,codes.map(c=>[c]),'2026-12-21');
  assert.equal(r.count,198);assert.equal(r.held,15);assert.equal(r.rate.toFixed(6),'0.990504');
  assert.equal((r.cost/1e8).toFixed(2),'5585.43');assert.equal((r.cash/1e8).toFixed(2),'8.76');
- assert.equal(seed.days.flatMap(d=>d.misses).length,31);
+ assert.equal(seed.days.flatMap(d=>d.misses).length,0);
+ const rec=seed.days.flatMap(d=>d.recovered);
+ assert.equal(rec.length,31);
+ assert(rec.every(e=>e.code==='515330'&&e.qty===0&&e.amount===0&&e.price===null));
  const later={...nav,rows:[...nav.rows,[date,...nav.rows.at(-1).slice(1)]]};
  const fresh=await extendPulse(seed,later,{history:async c=>all[c],dailyQuotes:async c=>daily[c]});
  assert.equal(fresh.days.length,49);
  assert.deepEqual(await extendPulse(fresh,later,{}),fresh);
+});
+test('zero recovery requires two complete aligned parents, never imputes prices',()=>{
+ const rows=normal.filter(r=>!['09:40','09:45'].includes(r[0].slice(11,16)));
+ const p={15:[bar('09:45')],30:[bar('10:00',4e6)]};
+ const gaps=['09:40','09:45'];
+ assert.deepEqual(confirmZeroSlots(date,rows,gaps,p),gaps);
+ assert.deepEqual(confirmZeroSlots(date,rows,gaps,p,'09:55'),[]);
+ assert.deepEqual(confirmZeroSlots(date,rows,gaps,{15:p[15]}),[]);
+ p[30][0][5]++;
+ assert.deepEqual(confirmZeroSlots(date,rows,gaps,p),[]);
+});
+test('freeze only within the same episode and half-day, no forward pricing',()=>{
+ const a=normal.slice();
+ for(let i=5;i<=11;i++)a[i]=bar(slots[i],200000000);
+ const e=scan(codes[0],date,a,'15:00',true).events;
+ assert.equal(e.length,1);assert.equal(e[0].bars,7);
+ assert.equal(e[0].cost,7*399000000);
+ assert.equal(e[0].qty,e[0].altQty);
+ assert.equal(scan(codes[0],date,a,slots[5],true).events.length,0);
+ assert(scan(codes[0],date,a).events[0].bars<7);
+});
+test('calibration improves the three headline absolute errors but not daily checkpoints',()=>{
+ const roster=codes.map(c=>[c]),day='2026-12-21';
+ const calib=alt=>({...seed,days:seed.days.map(d=>({...d,events:d.calibrated.map(e=>({...e,qty:alt?e.altQty:e.qty}))}))});
+ const summary=(s,t=day)=>pulseResult(s,roster,t);
+ const err=r=>[Math.abs(r.count-203),Math.abs(r.cost/1e8-6208.6),Math.abs(r.rate-.75)];
+ const a=summary(seed),b=summary(calib(false));
+ assert(err(b).every((n,i)=>n<err(a)[i]));
+ assert.equal(b.count,203);assert.equal((b.cost/1e8).toFixed(2),'6206.70');
+ assert.equal(b.rate.toFixed(4),'0.7563');assert.equal(summary(calib(true)).rate.toFixed(4),'0.8709');
+ const early=s=>summary(s,'2026-11-26').pnl/1e8;
+ assert(Math.abs(early(calib(false))+171)>Math.abs(early(seed)+171));
 });

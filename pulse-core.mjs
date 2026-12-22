@@ -14,12 +14,27 @@ export function frame(ms=Date.now()){
  const date=stamp.slice(0,10);
  return {date,asOf:stamp.slice(11,16)<'09:35'?null:slots.filter(t=>t<=time).at(-1)||null};
 }
-export function scan(code,date,rows,asOf='15:00'){
+// A missing candle is not evidence of no trading. Reconcile two finished,
+// aligned parent intervals before recording a volume-only (unpriced) zero.
+export function confirmZeroSlots(date,rows,missing,parents,asOf='15:00'){
+ if(!parents||!missing.length)return [];
+ const have=new Map(rows.filter(r=>r[0].startsWith(date+' ')).map(r=>[r[0].slice(11,16),r[5]]));
+ return missing.filter(t=>slots.includes(t)&&!have.has(t)&&[15,30].every(size=>{
+  const width=size/5,i=Math.floor(slots.indexOf(t)/width)*width;
+  const range=slots.slice(i,i+width),end=range.at(-1);
+  if(end>asOf)return false;
+  const samples=parents[size]?.filter(r=>r[0]===date+' '+end);
+  if(samples?.length!==1||!Number.isSafeInteger(samples[0][5]))return false;
+  const sum=range.reduce((v,s)=>v+(have.get(s)??0),0);
+  return sum===samples[0][5];
+ }));
+}
+export function scan(code,date,rows,asOf='15:00',calibrated=false){
  const wanted=slots.slice(0,slots.indexOf(asOf)+1), events=[], seen=new Set();
  let baseline=[],last=-1,cluster=null,price=null,vol=0;
  function flush(){
   if(cluster&&cluster.turnover>=1e9){
-   const {turnover,...evt}=cluster;
+   const {turnover,reference,...evt}=cluster;
    events.push(evt);
   }
   cluster=null;
@@ -35,12 +50,19 @@ export function scan(code,date,rows,asOf='15:00'){
   if(k===0)continue;
   const px=(o+h+l+p)/4,amount=px*q;
   const ref=baseline.slice(-12).sort((a,b)=>a-b);
-  const mid=(ref[Math.floor((ref.length-1)/2)]+ref[Math.floor(ref.length/2)])/2;
+  const rolling=(ref[Math.floor((ref.length-1)/2)]+ref[Math.floor(ref.length/2)])/2;
+  if(cluster&&k-slots.indexOf(cluster.time)>2)flush();
+  // Freeze normal turnover for this episode only. No date-specific exceptions.
+  const mid=calibrated&&cluster?cluster.reference:rolling;
   if(ref.length>=4&&mid>0&&amount>3*mid){
-   if(cluster&&k-slots.indexOf(cluster.time)>2)flush();
-   if(!cluster)cluster={code,from:t,cost:0,qty:0,bars:0,peak:0,turnover:0};
+   if(!cluster)cluster={code,from:t,cost:0,qty:0,bars:0,peak:0,turnover:0,reference:mid};
    cluster.time=t;cluster.bars++;cluster.peak=Math.max(cluster.peak,amount/mid);
-   cluster.turnover+=amount;cluster.cost+=amount-mid;cluster.qty+=(amount-mid)/px;
+   const cost=amount-(calibrated ? 0.5 : 1)*mid;
+   cluster.turnover+=amount;cluster.cost+=cost;
+   // A high-price stress scenario, not an observed fill. Keep an alternative
+   // quantity at (high + close)/2 to show sensitivity to execution assumptions.
+   cluster.qty+=cost/(calibrated?h:px);
+   if(calibrated)cluster.altQty=(cluster.altQty||0)+cost/((h+p)/2);
   }
   baseline.push(amount);
  }
@@ -49,10 +71,10 @@ export function scan(code,date,rows,asOf='15:00'){
  check(positive(price)&&vol>0&&missing.length<=4,'incomplete data '+code+' '+date);
  return {events,price,vol,missing};
 }
-export function makeDay(date,all,asOf='15:00',daily=null){
+export function makeDay(date,all,asOf='15:00',daily=null,parents={}){
  const status=daily?'closed':asOf==='15:00'?'provisional':'intraday';
  check(!daily||asOf==='15:00','session not finished');
- const day={date,asOf,status,close:[],misses:[],warnings:[],events:[]};
+ const day={date,asOf,status,close:[],misses:[],warnings:[],events:[],calibrated:[],recovered:[]};
  for(const code of codes){
   const r=scan(code,date,all[code],asOf);
   check(!r.missing.includes(asOf),'quote delayed '+code);
@@ -64,10 +86,15 @@ export function makeDay(date,all,asOf='15:00',daily=null){
    if(err>.01)day.warnings.push(code);
   }
   day.close.push(r.price);
-  day.misses.push(...r.missing.map(()=>code));
+  const confirmed=confirmZeroSlots(date,all[code],r.missing,parents[code],asOf);
+  for(const time of r.missing){
+   if(confirmed.includes(time))day.recovered.push({code,time,qty:0,amount:0,price:null});
+   else day.misses.push(code);
+  }
   day.events.push(...r.events);
+  day.calibrated.push(...scan(code,date,all[code],asOf,true).events);
  }
- day.events.sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code));
+ for(const events of [day.events,day.calibrated])events.sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code));
  return day;
 }
 // Daily settlement and browser use the same calculation. Dividend units are

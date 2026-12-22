@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {digest} from './flows.mjs';
 import {codes,slots,makeDay,pulseResult,frame} from './pulse-core.mjs';
-import {history,dailyQuotes,pool,live} from './pulse-feed.mjs';
+import {history,dailyQuotes,pool,live,checkParents} from './pulse-feed.mjs';
 const src=p=>readFile(new URL('./'+p,import.meta.url),'utf8');
 const seed=JSON.parse(await src('pulse-seed.json'));
 const last=b=>b.days.at(-1).date;
@@ -16,11 +16,19 @@ export function validatePulse(b,nav){
   assert(d.date===dates[i]&&d.status==='closed'&&d.asOf==='15:00');
   assert(d.close.length===25&&d.close.every(positive));
   assert([...d.misses,...d.warnings].every(c=>codes.includes(c)));
-  const ids=new Set();
-  for(const x of d.events){
+  const zeros=new Set();
+  for(const x of d.recovered){
+   assert(codes.includes(x.code)&&slots.includes(x.time)&&x.qty===0&&x.amount===0&&x.price===null);
+   assert(!zeros.has(x.code+x.time));zeros.add(x.code+x.time);
+  }
+  for(const events of [d.events,d.calibrated]){
+   const ids=new Set();
+   for(const x of events){
    assert(codes.includes(x.code)&&slots.includes(x.from)&&slots.includes(x.time)&&x.time>=x.from);
    assert(!ids.has(x.code+x.time));ids.add(x.code+x.time);
    assert(positive(x.cost)&&positive(x.qty)&&x.peak>3&&Number.isInteger(x.bars)&&x.bars>0);
+   if(events===d.calibrated)assert(positive(x.altQty)&&x.altQty>=x.qty);
+   }
   }
  }
  assert.deepEqual(b.days.slice(0,48),seed.days);
@@ -34,9 +42,10 @@ export async function extendPulse(b,nav,feed={history,dailyQuotes}){
  const n=dates.length+3;
  const bars=await pool(c=>feed.history(c,Math.min(5000,48*n)));
  const daily=await pool(c=>feed.dailyQuotes(c,Math.max(10,n)));
+ const parents=await checkParents(bars,dates,'15:00',feed.history);
  const next=structuredClone(b);
  for(const d of dates){
-  try{next.days.push(makeDay(d,bars,'15:00',daily))}
+  try{next.days.push(makeDay(d,bars,'15:00',daily,parents))}
   catch(err){console.warn('ETF pulse day held for review',err.message);break}
  }
  next.dividends=nav.dividends.filter(([d])=>d>=seed.days[0].date&&d<=last(next));
@@ -45,6 +54,10 @@ export async function extendPulse(b,nav,feed={history,dailyQuotes}){
 async function previous(prior,site,nav){
  if(!prior?.pulseHash)return validatePulse(seed,nav);
  assert(/^[a-f0-9]{64}$/.test(prior.pulseHash));
+ // The new seed contains the identical legacy events plus a separately
+ // calibrated series. Replay any later sessions from market data on migration.
+ if(!prior.pulseSchema)return validatePulse(seed,nav);
+ assert.equal(prior.pulseSchema,2);
  if(prior.pulseThrough===last(seed)&&prior.pulseHash===digest(JSON.stringify(seed)))return validatePulse(seed,nav);
  const res=await fetch(site+'etf/pulse.json?v='+prior.pulseHash,{signal:AbortSignal.timeout(18000)});
  assert(res.ok);
@@ -60,6 +73,8 @@ export async function addPulse(profit,prior,site,current){
  let archive=old,latest=null;
  try{archive=await extendPulse(old,nav)}catch{console.warn('ETF pulse: no new verified close')}
  const raw=JSON.stringify(archive);
+ assert(!prior?.pulseThrough||last(archive)>=prior.pulseThrough,'Pulse archive regression');
+ current.pulseSchema=2;
  current.pulseHash=digest(raw);
  current.pulseThrough=last(archive);
  const stamp=frame();

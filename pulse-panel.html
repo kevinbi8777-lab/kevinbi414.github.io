@@ -13,7 +13,7 @@
   <p class="muted">放量模拟按异常成交推算买入。公开行情无法确认买家、买卖方向或国家队的实际成本。</p>
   <details id="pulseGaps" class="muted" hidden>
    <summary id="pulseGapTitle"></summary>
-   <p>缺少的五分钟记录不计入模拟，可能影响买入次数和成本。待核对数据仍可能修订。</p>
+   <p>同一时段的新浪 15 分钟和 30 分钟成交量扣除已有五分钟成交量，余量均为零时，缺段记零成交，价格留空，不生成买入。仍缺失的记录不参与估算。</p>
    <div id="pulseGapList"></div>
   </details>
   <div id="pulseCompare"></div>
@@ -147,22 +147,25 @@ function drawPulse(book,roster,until,message){
  const state=end.marketChecked?'收盘已核 · 分红待核':({closed:'已复核日线',provisional:'收盘待复核',intraday:'盘中估算'}[end.status]||'待核对');
  $('pulseScope').innerHTML=esc(scope)+' <span>'+first+' 至 '+esc(end.date)+' '+esc(end.asOf)+'（北京）</span>'+(end.date<until?' · 尚无更晚记录':'');
  $('pulseState').textContent=state;
- $('pulseSummary').innerHTML='<span class="muted">放量模拟 · 含息盈亏率</span><strong class="'+color(rate)+'">'+(held?pct(rate):'未建仓')+'</strong>'+
+ $('pulseSummary').innerHTML='<span class="muted">'+esc(book.label)+' · 含息盈亏率</span><strong class="'+color(rate)+'">'+(held?pct(rate):'未建仓')+'</strong>'+
   '<span class="muted">'+fmt(count,0)+' 次脉冲 · <span class="pulseHeld">建仓 '+held+' / '+cells.length+' 只</span></span>';
  $('pulseMoney').innerHTML=[['估算投入',cost],['含息盈亏',pnl],['现金分红',cash]].map(([title,n],i)=>
   '<div><span class="muted">'+title+'<span>（亿元）</span></span><strong class="'+(held&&i===1?color(n):'')+'">'+(held?yi(n,i===1):'—')+'</strong></div>').join('');
  const gaps=[],issues=new Map(),byCode=new Map();
- let missing=0,warnings=0;
+ let missing=0,warnings=0,recovered=0;
  for(const day of book.days){
   if(day.date<first||day.date>end.date)continue;
   const absent=(day.misses||[]).filter(code=>included.has(code));
   const review=(day.warnings||[]).filter(code=>included.has(code));
-  if(!absent.length&&!review.length)continue;
+  const filled=day.recovered.filter(s=>included.has(s.code));
+  if(!absent.length&&!review.length&&!filled.length)continue;
+  recovered+=filled.length;
   missing+=absent.length;warnings+=review.length;
   const terms=[];
-  for(const code of new Set([...absent,...review])){
+  for(const code of new Set([...absent,...review,...filled.map(r=>r.code)])){
    const n=absent.filter(c=>c===code).length;
-   const note=[n?'缺 '+n+' 段':'',review.includes(code)?'日成交量差超 1%':''].filter(Boolean).join('、');
+   const times=filled.filter(r=>r.code===code).map(r=>r.time);
+   const note=[n?'缺 '+n+' 段':'',times.length?'核零 '+times.join(' / '):'',review.includes(code)?'日成交量差超 1%':''].filter(Boolean).join('、');
    terms.push(code+' '+note);
    issues.set(day.date+code,note);
    if(!byCode.has(code))byCode.set(code,[]);
@@ -171,7 +174,7 @@ function drawPulse(book,roster,until,message){
   gaps.push(day.date+'　'+terms.join('，'));
  }
  $('pulseGaps').hidden=!gaps.length;
- const gapTitle=[missing?'缺 '+missing+' 段五分钟记录':'',warnings?warnings+' 条日成交量差超 1%':''].filter(Boolean).join(' · ');
+ const gapTitle=[missing?'缺 '+missing+' 段五分钟记录':'',recovered?recovered+' 段已核为零成交':'',warnings?warnings+' 条日成交量差超 1%':''].filter(Boolean).join(' · ');
  $('pulseGapTitle').textContent=gapTitle+' · 明细';
  $('pulseGapList').innerHTML=gaps.reverse().map(line=>'<div>'+esc(line)+'</div>').join('');
  const dividends=book.dividends.filter(([d,code])=>d>=first&&d<=end.date&&included.has(code));
@@ -227,12 +230,12 @@ function drawPulse(book,roster,until,message){
  function exportCsv(kind,lines){
   const csv='\ufeff'+lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
   const a=document.createElement('a');
-  a.download='ETF-放量模拟-'+kind+'-'+first+'至'+end.date+'.csv';
+  a.download='ETF-'+book.label+'-'+kind+'-'+first+'至'+end.date+'.csv';
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
  }
  const dec=(v,n=2)=>Number.isFinite(v)?v.toFixed(n):'';
- const note='放量模拟，无法确认国家队实际成交';
+ const note=book.label+'，无法确认国家队实际成交';
  const label=end.date+' '+end.asOf;
  $('pulseExport').onclick=()=>exportCsv('持仓成本',[
   ['起算日','截至北京时间','状态','基金代码','名称','指数','含息盈亏率','加权成本元','截止价元','估算投入元','含息盈亏元','现金分红元','模拟份额','脉冲次数','组合含息盈亏率','本基金数据质量','说明'],
