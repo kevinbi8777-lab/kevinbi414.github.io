@@ -65,6 +65,11 @@ test('supplement caps by NAV even with a market price mark, then expires',()=>{
  const {book}=sample();book.days[1].byNav=false;book.days[1].marketChecked=true;
  book.interim={date:two,nav:[24],covered:[code],evidence:book.salesByDay[two]};
  near(rotationResult(book,roster,two).sales,26);
+ assert.equal(rotationResult(book,roster,two).cells[0].through,two);
+ book.interim.covered=[];book.interim.evidence=book.interim.evidence.map(x=>({...x,net:null}));
+ const waiting=rotationResult(book,roster,two);
+ assert.equal(waiting.cells[0].through,one);assert.equal(waiting.daily.at(-1).sold,null);
+ near(waiting.sales,0);
  supplement(book,{});assert.equal(book.interim,undefined);
  assert.equal(interimPanel({latest:two}),'');assert.match(interimPanel({latest:one}),/123\.31/);
 });

@@ -25,7 +25,7 @@ export function rotationResult(book,roster,until,participation=1){
  if(!(participation>=0&&participation<=1))throw Error('Invalid participation');
  const days=book.days.filter(d=>d.date<=until);
  if(!days.length||!roster.length)return null;
- const cells=roster.map(([code,name,group])=>({code,name,group,idx:book.codes.indexOf(code),
+ const cells=roster.map(([code,name,group])=>({code,name,group,idx:book.codes.indexOf(code),through:null,
   qty:0,basis:0,cost:0,realized:0,unrealized:0,sales:0,sold:0,pnl:0,cash:0,rate:null,count:0,avg:null}));
  const byCode=new Map(cells.map(c=>[c.code,c]));
  const div=new Map(book.dividends.map(([d,c,v])=>[d+c,v/10000]));
@@ -42,6 +42,7 @@ export function rotationResult(book,roster,until,participation=1){
   else through=day.date;
   const available=new Map();
   for(const c of cells){
+   if(ready&&(!supplement||supplement.covered.includes(c.code)))c.through=day.date;
    c.cash+=c.qty*(div.get(day.date+c.code)||0);
    available.set(c.code,c.qty);
   }

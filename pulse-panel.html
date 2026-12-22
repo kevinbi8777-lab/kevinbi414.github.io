@@ -238,7 +238,7 @@ function drawPulse(book,roster,until,message){
  function rows(){
   $('pulseBody').innerHTML=sorted().map(c=>'<tr>'+nameCell(c)+
    '<td class="'+color(c.rate)+'">'+(c.cost?pct(c.rate):'未建仓')+'</td><td>'+price(c.avg)+'</td><td>'+price(c.price)+'</td>'+
-   '<td>'+yi(c.cost)+'</td>'+(on?'<td>'+yi(c.sales)+'</td><td>'+yi(c.basis)+'</td><td class="'+color(c.realized)+'">'+yi(c.realized,true)+'</td><td class="'+color(c.unrealized)+'">'+yi(c.unrealized,true)+'</td>':'')+'<td class="'+color(c.pnl)+'">'+(c.cost?yi(c.pnl,true):'—')+'</td>'+
+   '<td>'+yi(c.cost)+'</td>'+(on?'<td>'+yi(c.sales)+(c.through!==end.date?'<br><small>截至 '+esc(c.through||'待核')+'</small>':'')+'</td><td>'+yi(c.basis)+'</td><td class="'+color(c.realized)+'">'+yi(c.realized,true)+'</td><td class="'+color(c.unrealized)+'">'+yi(c.unrealized,true)+'</td>':'')+'<td class="'+color(c.pnl)+'">'+(c.cost?yi(c.pnl,true):'—')+'</td>'+
    '<td>'+(c.cost?yi(c.cash):'—')+'</td><td>'+yi(c.qty)+'</td><td>'+fmt(c.count,0)+'</td></tr>').join('');
  }
  const ledger=new Map();
@@ -260,7 +260,7 @@ function drawPulse(book,roster,until,message){
  $('pulseEventTitle').textContent='逐笔脉冲 · '+fmt(trades.length,0)+' 次';
  $('pulseEventGrid').hidden=!trades.length;
  $('pulseEventBody').innerHTML=trades.map(e=>'<tr>'+nameCell(e)+'<td>'+esc(e.date)+'</td><td>'+slot(e)+'</td>'+
-  '<td>'+price(e.buy)+'</td><td>'+price(e.avg)+'</td><td>'+yi(e.cost)+'</td><td>'+yi(e.qty)+'</td>'+(on?'<td>'+yi(e.revenue)+'</td><td>'+yi(e.sell)+'</td>':'')+
+  '<td>'+price(e.buy)+'</td><td>'+price(e.avg)+'</td><td>'+yi(e.cost)+'</td><td>'+yi(e.qty)+'</td>'+(on?'<td>'+(e.net==null?'待核':yi(e.revenue))+'</td><td>'+(e.net==null?'待核':yi(e.sell))+'</td>':'')+
   '<td>'+(Number.isFinite(e.peak)?fmt(e.peak)+'×':'—')+'</td><td>'+fmt(e.bars,0)+'</td></tr>').join('');
  $('pulseEventNote').textContent=book.full?'起止时间为首末命中分钟的结束时间。视频期按同日最近脉冲归集模拟投入，含信号外成交。后续只计入命中的分钟。':book.replay?'时段只标记触发信号。视频期投入按同一 ETF 当日成交就近分配，包含信号段外成交。均价按信号顺序累计，明细可导出。':trades.length?'按时间倒序显示。本笔后均价按单只 ETF 从起算日累计计算，点击名称可筛选该基金。':'所选范围内没有记录到满足条件的脉冲。';
  sorter.onchange=()=>{rows();$('pulseGrid').scrollTop=0};
@@ -280,12 +280,12 @@ function drawPulse(book,roster,until,message){
   ...result.daily.map(d=>[d.date,...[d.bought,d.sold,d.cost,d.sales,d.basis,d.realized,d.unrealized,d.cash,d.pnl].map(v=>dec(v)),pct(d.rate),book.label,scope,d.sold===null?'待补':d.covered+'/'+cells.length+' 已测算'])
  ]);
  $('pulseExport').onclick=()=>exportCsv('持仓成本',[
-  ['起算日','截至北京时间','状态','基金代码','名称','指数','含息盈亏率','加权成本元',end.byNav?'单位净值元':book.byNav?'暂估场内价元':'截止价元','估算投入元','含息盈亏元','现金分红元','模拟份额','脉冲次数','组合含息盈亏率','本基金数据质量','说明',...(on?['累计减仓元','剩余成本元','累计已实现元','浮动盈亏元','减仓核算至']:[])],
-  ...sorted().map(c=>[first,label,state,c.code,c.name,c.group,c.cost?pct(c.rate):'未建仓',dec(c.avg,6),dec(c.price,4),dec(c.cost),c.cost?dec(c.pnl):'',c.cost?dec(c.cash):'',dec(c.qty,4),c.count,pct(rate),byCode.get(c.code)?.join('，'),note,...(on?[dec(c.sales),dec(c.basis),dec(c.realized),dec(c.unrealized),result.through]:[])])
+  ['起算日','截至北京时间','状态','基金代码','名称','指数','含息盈亏率','加权成本元',end.byNav?'单位净值元':book.byNav?'暂估场内价元':'截止价元','估算投入元','含息盈亏元','现金分红元','模拟份额','脉冲次数','组合含息盈亏率','本基金数据质量','说明',...(on?['累计减仓元','剩余成本元','累计已实现元','浮动盈亏元','本基金减仓核算至']:[])],
+  ...sorted().map(c=>[first,label,state,c.code,c.name,c.group,c.cost?pct(c.rate):'未建仓',dec(c.avg,6),dec(c.price,4),dec(c.cost),c.cost?dec(c.pnl):'',c.cost?dec(c.cash):'',dec(c.qty,4),c.count,pct(rate),byCode.get(c.code)?.join('，'),note,...(on?[dec(c.sales),dec(c.basis),dec(c.realized),dec(c.unrealized),c.through]:[])])
  ]);
  $('pulseEventExport').onclick=()=>exportCsv('逐笔脉冲',[
   ['交易日','信号开始时间','信号结束时间','基金代码','名称','指数','模拟买价元','本笔后加权成本元','估算投入元','模拟份额','最大倍数','异常段数','当日数据质量','截至北京时间','截至日状态','说明','信号段外分配元','估算口径',...(on?['卖出份额','模拟卖价元','减仓金额元','本笔已实现元','剩余成本元','本笔后份额','当日净申赎元','下跌放量分钟','核算情况']:[])],
-  ...trades.map(e=>[e.date,startTime(e),e.time,e.code,e.name,e.group,dec(e.buy,6),dec(e.avg,6),dec(e.cost),dec(e.qty,4),dec(e.peak,4),e.bars,issues.get(e.date+e.code),label,state,note,dec(e.retrospective?e.outside:0),e.retrospective?'同日事后拟合':book.replay?'仅异常段续算':book.label,...(on?[dec(e.sell,4),dec(e.sellPrice,6),dec(e.revenue),dec(e.profit),dec(e.remaining),dec(e.balance,4),dec(e.net),e.downBars,e.net==null?'待补':e.flag?'大额份额变动待核':'已测算']:[])])
+  ...trades.map(e=>[e.date,startTime(e),e.time,e.code,e.name,e.group,dec(e.buy,6),dec(e.avg,6),dec(e.cost),dec(e.qty,4),dec(e.peak,4),e.bars,issues.get(e.date+e.code),label,state,note,dec(e.retrospective?e.outside:0),e.retrospective?'同日事后拟合':book.replay?'仅异常段续算':book.label,...(on?[e.net==null?'':dec(e.sell,4),dec(e.sellPrice,6),e.net==null?'':dec(e.revenue),e.net==null?'':dec(e.profit),dec(e.remaining),dec(e.balance,4),dec(e.net),e.downBars,e.net==null?'待补':e.flag?'大额份额变动待核':'已测算']:[])])
  ]);
  const line=result.curve;
  const valid=line.map(([,v],i)=>Number.isFinite(v)?i:-1).filter(i=>i>=0);
