@@ -72,7 +72,7 @@ function makeEtf(html,e){
  html=section(html,'async function readPublishedOnce()','</script>',"$('intraday').onclick=()=>window.location.reload();\n");
  // Only the ETF view may load the derived same-origin archive and the fixed
  // live pulse endpoint. Reject any other newly introduced network code.
- const etfReload=reload.replace('Date.now()', "Date.now()+($('pnPulse').hidden?'':({nav:({'2026-12-21':'#pulse-video','2026-12-04':'#pulse-dec4','2026-11-26':'#pulse-nov26','2026-11-27':'#pulse-nov27'}[$('pulseEnd').value]||'#pulse-track'),replay:$('pulseEnd').value==='2026-12-21'?'#pulse-replay-cut':'#pulse-replay',high:$('pulseEnd').value==='2026-12-21'?'#pulse-high-cut':'#pulse-high',signal:$('pulseEnd').value==='2026-12-21'?'#pulse-signal-cut':'#pulse-signal',offer:'#pulse-offer'}[$('pulseModel').value]||'#pulse'))");
+ const etfReload=reload.replace('Date.now()', "Date.now()+($('pnPulse').hidden?'':({nav:$('pulseEnd').value==='2026-12-21'?'#pulse-nav-cut':'#pulse-nav',minute:({'2026-12-21':'#pulse-video','2026-12-04':'#pulse-dec4','2026-11-26':'#pulse-nov26','2026-11-27':'#pulse-nov27'}[$('pulseEnd').value]||'#pulse-track'),replay:$('pulseEnd').value==='2026-12-21'?'#pulse-replay-cut':'#pulse-replay',high:$('pulseEnd').value==='2026-12-21'?'#pulse-high-cut':'#pulse-high',signal:$('pulseEnd').value==='2026-12-21'?'#pulse-signal-cut':'#pulse-signal',offer:'#pulse-offer'}[$('pulseModel').value]||'#pulse'))");
  return secure(html.replaceAll('window.location.reload()',etfReload),true);
 }
 // Daily returns commonly come from two integer prices. Store a small price

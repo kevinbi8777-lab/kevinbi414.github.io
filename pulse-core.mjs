@@ -109,16 +109,17 @@ export function makeDay(date,all,asOf='15:00',daily=null,parents={}){
 // Historical allocation is fitted only through the video close. Later events
 // use the causal signal rule and must not be affected by the fit.
 export function pulseScenario(book,choice){
- const labels={legacy:'原版放量模拟',high:'视频校准 · 高成本',offer:'校准对照 · 高收均价',signal:'信号估算 · 仅异常段',replay:'视频回溯 · 同日分配',nav:'视频回溯 · 净值'};
+ const labels={legacy:'原版放量模拟',high:'视频校准 · 高成本',offer:'校准对照 · 高收均价',signal:'信号估算 · 仅异常段',replay:'视频回溯 · 同日分配',nav:'视频回溯 · 净值',minute:'视频回溯 · 分钟校准'};
  const label=labels[choice];
  if(!label)throw Error('unknown pulse scenario');
  if(choice==='legacy')return {...book,label};
- const nav=choice==='nav';
+ const nav=choice==='nav'||choice==='minute';
+ const fit=choice==='minute'?book.minuteFit:book.netFit;
  const days=book.days.map(d=>({...d,events:d.calibrated.map(e=>{
   if(choice==='high')return e;
   if(choice==='offer')return {...e,qty:e.altQty};
   if(nav&&d.date<='2026-12-21'){
-   const [cost,qty,outside]=book.netFit?.entries?.[[d.date,e.code,e.from].join('-')]||[];
+   const [cost,qty,outside]=fit?.entries?.[[d.date,e.code,e.from].join('-')]||[];
    if(!(Number.isFinite(cost)&&cost>0&&Number.isFinite(qty)&&qty>0&&outside>=0&&outside<cost))throw Error('missing NAV fit');
    return {...e,cost,qty,outside,retrospective:true};
   }

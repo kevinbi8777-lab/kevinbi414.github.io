@@ -1,8 +1,9 @@
 <div class="sect" id="pulseBar">
  <label for="pulseModel">估算口径 <select id="pulseModel">
   <option value="legacy">原版 · 滚动基准</option>
-  <option value="nav">视频回溯 · 净值</option>
-  <option value="replay">上版回溯 · 场内价</option>
+  <option value="minute">视频回溯 · 分钟校准</option>
+  <option value="nav">上版回溯 · 五分钟净值</option>
+  <option value="replay">早期回溯 · 场内价</option>
   <option value="signal">信号估算 · 仅异常段</option>
   <option value="high">视频校准 · 高成本</option>
   <option value="offer">校准对照 · 高收均价</option>
@@ -95,9 +96,9 @@ const renderPulse=(()=>{
   }
   if(!b.dividends.every(([d,c,n])=>isDay(d)&&rosterCodes.includes(c)&&Number.isSafeInteger(n)&&n>0))throw Error('bad dividend');
   if(JSON.stringify(b.dividends.filter(([d])=>d<=latest()))!==JSON.stringify(archive.dividends))throw Error('dividend mismatch');
-  if(JSON.stringify(b.netFit)!==JSON.stringify(archive.netFit)||b.marks?.length!==b.days.length||
+  if(JSON.stringify(b.minuteFit)!==JSON.stringify(archive.minuteFit)||JSON.stringify(b.netFit)!==JSON.stringify(archive.netFit)||b.marks?.length!==b.days.length||
     JSON.stringify(b.marks.slice(0,archive.marks.length))!==JSON.stringify(archive.marks))throw Error('NAV archive mismatch');
-  model(b,'nav');
+  model(b,'nav');model(b,'minute');
   archive=b;
   if(quote?.date<=latest())quote=null;
  }
@@ -118,7 +119,7 @@ const renderPulse=(()=>{
    const r=pulseResult(b,all,cut),early=pulseResult(b,all,'2026-11-26'),next=pulseResult(b,all,'2026-11-27');
    return {r,b,values:[r.count,r.cost/1e8,r.rate,r.pnl/1e8,early.pnl/1e8,early.rate,(next.pnl-early.pnl)/1e8]};
   }
-  const old=fixed('replay'),v=fixed('nav'),signal=fixed('signal');
+  const old=fixed('nav'),v=fixed('minute'),signal=fixed('signal'),fit=archive.minuteFit;
   const rows=[['脉冲次数',203,'次',0],['估算投入',6208.6,'亿元',2],['含息收益率',.75,'%',4],['含息盈亏',47,'亿元',2],['11 月 26 日累计盈亏',-171,'亿元',2],['11 月 26 日收益率',-3.61,'%',2],['11 月 27 日单日变化',260,'亿元',2]];
   const result=rows.map(([label,video,unit,n],i)=>'<tr><td>'+label+'</td><td>'+fmt(video,unit==='%'?2:n)+unit+'</td>'+
     [v,old,signal].map(m=>'<td>'+fmt(m.values[i],n)+unit+'</td>').join('')+'</tr>').join('');
@@ -140,30 +141,43 @@ const renderPulse=(()=>{
   const items=[['11/20 当日',867.9,m=>spend(m,'2026-11-20')],['12/04 累计',5463,cumulative],['12/04 当日',304.5,m=>spend(m,dec)],
    ...[['510300',114],['510310',69],['588080',62]].map(([code,num])=>[code,num,m=>spend(m,dec,code)])];
   const weightRows=[['沪深300',55.3],['上证50',10.6],['中证500',10.4],['中证1000',8.6],['科创50',8.3]].map(([g,num])=>[g,num,m=>100*pulseResult(m.b,all.filter(x=>x[2]===g),dec).cost/1e8/cumulative(m)]);
-  const grid=(title,rows,unit='')=>'<div class="tbl figures"><table><thead><tr><th>'+title+'</th><th>视频约值</th><th>净值版</th><th>上版</th></tr></thead><tbody>'+
+  const grid=(title,rows,unit='')=>'<div class="tbl figures"><table><thead><tr><th>'+title+'</th><th>视频约值</th><th>新版</th><th>上版</th></tr></thead><tbody>'+
    rows.map(([label,target,get])=>'<tr><td>'+label+'</td>'+[target,...series.map(get)].map(n=>'<td>'+fmt(n,2)+unit+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
-  const waveRows=[['11:25–11:30','11:20–11:30',47.5],['13:35–13:38','13:30–13:40',49],['14:45–14:57','14:40–15:00',189]].map(([t,bin,value],i)=>
-   '<tr><td>'+t+'<small>'+bin+'</small></td><td>'+fmt(value,2)+'</td><td>'+fmt(archive.netFit.windows[i],2)+'</td><td>'+signed(archive.netFit.windows[i]-value)+'</td></tr>').join('');
-  $('pulseCompare').innerHTML='<details id="pulseDec21"><summary>视频对照 · 12 月 21 日　视频 +0.75%　净值回溯 +'+fmt(v.r.rate,4)+'%</summary>'+
-    '<p class="muted">固定对照 2026 年 10 月 15 日至 12 月 21 日全部 25 只 ETF。点下方日期可查看回溯持仓。金额单位为亿元。</p>'+
+  const targets=[47.5,49,189];
+  const mae=(obs,ref)=>obs.reduce((sum,n,i)=>sum+Math.abs(n-ref[i]),0)/ref.length;
+  const waveRows=['11:25–11:30','13:35–13:38','14:45–14:57'].map((t,i)=>
+   '<tr><td>'+t+'</td><td>'+fmt(targets[i],2)+'</td><td>'+fmt(fit.windows[i],2)+'</td><td>'+fmt(fit.withoutWaves[i],2)+'</td></tr>').join('');
+  const fmtList=a=>a.map(x=>fmt(x,2)).join('、');
+  const combined=m=>pulseResult(m.b,all.filter(x=>['中证500','中证1000'].includes(x[2])),cut).pnl/1e8;
+  const chinext=all.filter(x=>x[2]==='创业板');
+  const ch=pulseResult(v.b,chinext,cut),chDay=ch.events.filter(e=>e.date===dec);
+  $('pulseCompare').innerHTML='<details id="pulseDec21"><summary>视频对照 · 12 月 21 日　视频 +0.75%　新版 +'+fmt(v.r.rate,4)+'%</summary>'+
+    '<p class="muted">固定对照 2026 年 10 月 15 日至 12 月 21 日全部 25 只 ETF。点下方日期可查看回溯持仓。金额单位为亿元。新版和上版均按盘后净值计价。</p>'+
     '<div class="dayChecks">'+card('2026-11-26','11 月 26 日 · 累计盈亏',4)+card('2026-11-27','11 月 27 日 · 单日变化',6)+'</div>'+
     '<p class="muted">27 日反弹额比视频多 '+fmt(v.values[6]-260,2)+' 亿元，当日净值累计盈亏 '+signed(v.values[4]+v.values[6])+' 亿元。</p>'+
-    '<div class="tbl figures"><table><thead><tr><th>项目</th><th>视频约值</th><th>净值回溯</th><th>上版场内价</th><th>仅异常段</th></tr></thead><tbody>'+result+'</tbody></table></div>'+
+    '<div class="tbl figures"><table><thead><tr><th>项目</th><th>视频约值</th><th>新版</th><th>上版</th><th>仅异常段</th></tr></thead><tbody>'+result+'</tbody></table></div>'+
+    '<p class="muted">视频显示约 47 亿及 +0.75%。按 6,208.60 亿投入及四舍五入，两者同时成立的盈利区间为 46.50 亿至不足 46.87493 亿。模型在区间上沿附近拟合，移除期末盈利约束后为 '+fmt(fit.withoutProfit,2)+' 亿。</p>'+
     '<h4>六组指数 · 投入占比与含息收益率</h4><div class="tbl wide"><table><thead><tr><th>指数</th><th>视频占比</th><th>回溯占比</th><th>上版占比</th><th>视频收益</th><th>回溯收益</th><th>上版收益</th></tr></thead><tbody>'+groupRows+'</tbody></table></div>'+
     '<div class="tbl compact"><table><thead><tr><th>指数</th><th>视频</th><th>回溯</th><th>上版</th></tr></thead><tbody>'+compact+'</tbody></table></div>'+
     '<p class="muted">六组平均绝对误差（百分点）<br>投入占比 '+fmt(totals[0],3)+' → '+fmt(totals[1],3)+'　含息收益 '+fmt(totals[2],3)+' → '+fmt(totals[3],3)+'</p>'+
-    '<p class="muted">六组视频占比合计 97.5%，按全部九组模拟成本作分母。视频未给出逐笔记录。回溯用视频汇总、两天盈亏及分组读数拟合，'+fmt(outside,2)+'% 的投入分配到同基金当日其他时段。拟合误差仅反映这段历史。另 43 个交易日对照视频图线近似读数，平均绝对误差从 5.72 降至 4.22 亿元。图线有读数误差，同一期间的数据也参与了参数选择。</p></details>'+
+    '<p class="muted">创业板模拟投入 '+fmt(ch.cost/1e8,2)+' 亿元。去掉该组占比与收益目标再算，占比为 '+fmt(fit.withoutChinext[0],2)+'%，收益为 +'+fmt(fit.withoutChinext[1],2)+'%。结果依赖视频读数。</p>'+
+    '<p class="muted">视频六组投入占比合计 97.5%。沿用 203 次信号和成交上限，其余组最多承接约 1.55%，各组无法全部对齐。按全部九组成本作分母，'+fmt(outside,2)+'% 的投入来自同基金当日信号外的时段。</p>'+
+    '<p class="muted">部分分组偏差扩大。中证 500 和中证 1000 合计盈利约 '+fmt(combined(v),2)+' 亿，上版约 '+fmt(combined(old),2)+' 亿，视频约 47.40 亿。</p>'+
+    '<p class="muted">另 43 个交易日对照视频盈亏图线，平均绝对误差从 4.22 降至 4.19 亿元。图线按像素估读，模型用上版曲线限制调整幅度，也用这段历史选择参数，不能据此推断未来精度。</p></details>'+
     '<details id="pulseDec4"><summary>12 月 4 日 · 三波放量与单只 ETF　当日 '+fmt(spend(v,dec),2)+' 亿元</summary>'+
-    '<p class="muted">固定对照全部 25 只。累计从 10 月 15 日起算，单只金额为 12 月 4 日当天模拟投入。两版的归属分配和估值方式都有调整。</p>'+
+    '<p class="muted">固定对照全部 25 只。累计从 10 月 15 日起算，单只金额为 12 月 4 日当天模拟投入。新版按分钟分配这一天的投入，保留原五分钟信号。</p>'+
     grid('金额（亿）',items)+
-    '<h4>当日三波放量 · 亿元</h4><p class="muted">首行是视频时间，灰字是实际纳入计算的五分钟区间。区间放宽后才可比较，无法核实 14:54 单分钟金额。</p>'+
-    '<div class="tbl figures"><table><thead><tr><th>视频 / 估算</th><th>视频约值</th><th>扩窗拟合</th><th>差额</th></tr></thead><tbody>'+waveRows+'</tbody></table></div>'+
-    '<p class="muted">三波视频合计 285.50 亿元。扩大区间后拟合合计 '+fmt(archive.netFit.windows.reduce((a,b)=>a+b),2)+' 亿元。只用覆盖视频区间所需的最少五分钟段，三波平均绝对误差为 9.23 亿元。分时按成交段统计，逐笔表按归属信号汇总，两表时间不能逐行对应。</p>'+
+    '<h4>三波放量 · 一分钟回溯（亿元）</h4><p class="muted">按分钟结束时间，首尾都计入。新版用三波金额拟合。“复算”一列不输入三波各自的金额，保留当天总额、单只金额等条件重新估算。</p>'+
+    '<div class="tbl figures"><table><thead><tr><th>时段</th><th>视频</th><th>拟合</th><th>复算</th></tr></thead><tbody>'+waveRows+'</tbody></table></div>'+
+    '<p class="muted">三波合计 '+fmt(fit.windows.reduce((a,b)=>a+b),2)+' 亿，不输入三波金额时平均绝对误差 '+fmt(mae(fit.withoutWaves,targets),2)+' 亿。若每波去掉首分钟，本版分别为 '+fmtList(fit.excludingFirst)+' 亿。上版用更宽的五分钟区间，分别为 '+fmtList(archive.netFit.windows)+' 亿。</p>'+
+    '<h4>还原不了的两处差异</h4>'+
+    '<p class="muted">14:54 单分钟约 '+fmt(fit.at1454,2)+' 亿，视频约 36 亿。该分钟已计入第三波，未单独设为拟合目标。</p>'+
+    '<p class="muted">视频称创业板当日零脉冲。原规则仍识别到 159915 的 '+chDay.length+' 次脉冲，当日合计分配 '+fmt(chDay.reduce((a,e)=>a+e.cost/1e8,0),2)+' 亿。逐笔表按信号归集同日成交，不能与分钟表逐笔对应。</p>'+
     '<h4>截至 12 月 4 日 · 累计投入占比</h4>'+grid('指数',weightRows,'%')+
-    '<p class="muted">以上读数参与拟合。去掉三只 ETF 的各自金额、保留总额等其他条件重算，单只平均绝对误差为 7.06 亿元，上版为 31.99 亿元。单独去掉三波金额重算，扩窗平均绝对误差为 5.89 亿元。分组读数未覆盖全部指数。</p>'+
+    '<p class="muted">单独移除三只 ETF 的金额目标后，平均绝对误差为 '+fmt(mae(fit.withoutFunds,[114,69,62]),2)+' 亿元。校准仍使用同期数据，无法确认实际买家和成交。</p>'+
     '<button type="button" data-cut="2026-12-04">查看 12 月 4 日模拟持仓</button></details>';
   for(const el of $('pulseCompare').querySelectorAll('[data-cut]'))el.onclick=()=>{
-   scenario.value='nav';selectDate(el.dataset.cut);paint();$('pulseBar').scrollIntoView({block:'center'});
+   scenario.value='minute';selectDate(el.dataset.cut);paint();$('pulseBar').scrollIntoView({block:'center'});
   };
  }
  $('pulseRule').innerHTML='<p>从 2026 年 10 月 15 日起分基金、分上午下午识别。排除 09:35 开盘段，用同半天此前最多 12 个有记录的五分钟段成交额中位数作基准，至少需要 4 段。基准为正且本段超过 3 倍时识别为异常。估算成交额为四价均值乘以成交份额。</p>'+
@@ -172,6 +186,7 @@ const renderPulse=(()=>{
   '<p>仅异常段按最高价与收盘价的均值模拟。把基准额除以本段四价均值，再乘以本次异常段序号，得到常态成交量 N（亿份）。从本段成交额中扣除 0.1543 × 基准额 × N²，最低保留两成，模拟份额上限为本段成交份额。系数由视频区间校准，逐段计算不使用之后的行情。</p>'+
   '<p>同日回溯保留原有信号，用视频区间总额、收益、11 月两天的盈亏及六组数据拟合历史成本。按同一 ETF 同日除开盘段外的成交分配给最近信号，按各段最高价计份额，每段分配不超过估算成交额的 98%，异常段至少 20%。历史回溯使用了期后数据，无法作为当时可交易的信号。12 月 21 日之后按仅异常段规则接续。</p>'+
   '<p>净值回溯在以上分配约束下另加入 11 月 20 日及 12 月 4 日的校准数据，优先分配给异常段。已复核日按当日单位净值估值，其余日暂用场内价。净值是本模型的估值假设，视频没有披露完整算法。</p>'+
+  '<p>分钟校准仅对 12 月 4 日当天有脉冲的 5 只 ETF 使用一分钟量价。将每分钟归入相应五分钟段，按该分钟最高价模拟，成交额与份额上限均为 98%。优先分配给多只基金同时放量的时段。不同数据源全天成交份额相符，分段有差异。其余日期和后续交易日仍用五分钟数据。</p>'+
   '<p>其余模式用新浪财经五分钟行情和未复权场内价估值。各模式均假设只买不卖、无交易费用，分红不再投入。盘后按腾讯日线复核，量差超过 1% 标记，超过 3%、收盘价不符、单只单日缺段超过 4 个或缺少净值校验时暂缓确认。分红随原有净值档案更新。行情可能延迟。</p>';
  function paint(){
   if(!active)return;
@@ -180,14 +195,14 @@ const renderPulse=(()=>{
   const msg=endSelect.value==='auto'?
    [notice||'盘中每分钟检查，仅纳入已结束的五分钟段。',provisional?(quote.marketChecked?'收盘价已核，分红待净值更新后复核。':'当日分红和行情待盘后复核。'):''].filter(Boolean).join(' '):'历史回看 · 截止日固定，选择「最新行情」恢复更新。';
   const label=scenario.value==='high'?'每个异常段按最高价模拟，代表高成本压力情景。':scenario.value==='offer'?'每个异常段按最高价与收盘价的均值模拟，用来衡量价格假设的影响。':'';
-  if(scenario.value==='nav'){
-   $('pulseHypothesis').textContent=(provisional?'最新一日暂用场内价，待净值复核。':'按盘后单位净值估值，计入现金分红。')+'截至 12 月 21 日为事后拟合，含同日异常段外成交。'+(until>'2026-12-21'?'此后仅用新异常段续算。':'');
+  if(['minute','nav'].includes(scenario.value)){
+   $('pulseHypothesis').textContent=(scenario.value==='minute'?'仅 12 月 4 日按分钟分配，信号仍按五分钟识别。':'')+(provisional?'最新一日暂用场内价，待净值复核。':'按盘后单位净值估值，计入现金分红。')+'截至 12 月 21 日为事后拟合，含同日异常段外成交。'+(until>'2026-12-21'?'此后仅用新异常段续算。':'');
   }else if(scenario.value==='replay'){
    $('pulseHypothesis').textContent='10 月 15 日至 12 月 21 日按视频拟合，含异常段外的同日成交。'+(until>'2026-12-21'?'此后仅用新异常段续算，尚无视频对照。':'历史结果含事后信息。');
   }else if(scenario.value==='signal'){
    $('pulseHypothesis').textContent='只用已完成的异常段，按最高价与收盘价的均值估算。参数来自视频期校准，逐段不引用未来行情。';
   }else{
-    $('pulseHypothesis').textContent=label?label+'投入按估算成交额减半份常态成交额计算。视频未披露实际买价，校准结果不代表账户收益。':'沿用滚动基准，按开高低收四价均值模拟。切换到「视频回溯 · 净值」可查看校准结果。';
+    $('pulseHypothesis').textContent=label?label+'投入按估算成交额减半份常态成交额计算。视频未披露实际买价，校准结果不代表账户收益。':'沿用滚动基准，按开高低收四价均值模拟。切换到「视频回溯 · 分钟校准」可查看校准结果。';
   }
   drawPulse(model(b,scenario.value),relevant(),until,msg);
   compare();
@@ -254,7 +269,7 @@ const renderPulse=(()=>{
  refresh.onclick=()=>{selectDate('auto');paint();void pull(true)};
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pull()});
  setInterval(()=>void pull(),60000);
- const hashes={'#pulse':'legacy','#pnPulse':'legacy','#pulse-video':'nav','#pulse-track':'nav','#pulse-dec4':'nav','#pulse-nov26':'nav','#pulse-nov27':'nav','#pulse-replay':'replay','#pulse-replay-cut':'replay','#pulse-signal':'signal','#pulse-high':'high','#pulse-offer':'offer','#pulse-high-cut':'high','#pulse-signal-cut':'signal'};
+ const hashes={'#pulse':'legacy','#pnPulse':'legacy','#pulse-video':'minute','#pulse-track':'minute','#pulse-dec4':'minute','#pulse-nov26':'minute','#pulse-nov27':'minute','#pulse-nav':'nav','#pulse-nav-cut':'nav','#pulse-replay':'replay','#pulse-replay-cut':'replay','#pulse-signal':'signal','#pulse-high':'high','#pulse-offer':'offer','#pulse-high-cut':'high','#pulse-signal-cut':'signal'};
  if(hashes[location.hash]){
   setTimeout(()=>{
    scenario.value=hashes[location.hash];

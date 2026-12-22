@@ -81,7 +81,15 @@ export async function addPulse(profit,prior,site,current){
  assert.equal(Object.keys(netFit.entries).length,203);
  assert(netFit.windows.length===3&&netFit.windows.every(positive));
  const marks=nav.rows.filter(r=>r[0]>=seed.days[0].date&&r[0]<=last(archive));
- const marked={...archive,netFit,marks};
+ const minuteFit=JSON.parse(await src('pulse-minute-fit.json'));
+ assert.deepEqual(Object.keys(minuteFit.entries).sort(),Object.keys(netFit.entries).sort());
+ for(const field of ['windows','excludingFirst','withoutWaves','withoutFunds']){
+  assert(minuteFit[field].length===3&&minuteFit[field].every(positive));
+ }
+ assert(positive(minuteFit.at1454)&&minuteFit.at1454<=minuteFit.windows[2]);
+ assert(positive(minuteFit.withoutProfit)&&minuteFit.withoutChinext.length===2&&minuteFit.withoutChinext.every(positive));
+ const marked={...archive,netFit,marks,minuteFit};
+ pulseScenario(marked,'minute');
  assert.equal(marks.length,archive.days.length);
  pulseScenario(marked,'nav');
  const raw=JSON.stringify(marked);

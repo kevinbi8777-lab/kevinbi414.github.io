@@ -177,3 +177,38 @@ test('NAV valuation keeps signal times and reproduces the dated historical check
  const end=pulseScenario(closed,'nav').days.at(-1);
  assert(end.byNav);assert.equal(end.close[0],1.9999);assert.deepEqual(end.events,now.events);
 });
+
+test('minute replay improves the video checkpoints without moving any of the 203 signals',()=>{
+ const minuteFit=file('./pulse-minute-fit.json'),netFit=file('./pulse-nav-fit.json');
+ const source={...seed,minuteFit,netFit,marks:nav.rows.filter(r=>r[0]>='2026-10-15'&&r[0]<='2026-12-21')};
+ const now=pulseScenario(source,'minute'),previous=pulseScenario(source,'nav');
+ const result=(b,c=codes,d='2026-12-21')=>pulseResult(b,c.map(k=>[k]),d);
+ const row=b=>result(b).events.map(e=>[e.date,e.code,e.from,e.time,e.bars]);
+ assert.deepEqual(row(now),row(previous));
+ const a=result(now),p=result(previous);
+ assert.equal(a.count,203);assert(Math.abs(a.cost/1e8-6208.60)<1e-8);
+ assert(a.pnl/1e8>=46.50&&a.pnl/1e8<46.87493);
+ assert(Math.abs(a.pnl/1e8-47)<Math.abs(p.pnl/1e8-47));
+ assert.equal(a.rate.toFixed(2),'0.75');
+ const groups=['510300 510310 510330 159919 515330','510500 159922','512100 159845 560010 159629 159633','588000 588080','510050','159915 159952 159949'];
+ const series=b=>groups.map(g=>result(b,g.split(' ')));
+ const w=b=>series(b).map(y=>y.cost/result(b).cost*100),r=b=>series(b).map(y=>y.rate);
+ const error=(x,y)=>x.reduce((s,v,i)=>s+Math.abs(v-y[i]),0)/x.length;
+ for(const [fn,reference] of [[w,[52.3,10.7,8.3,11,9.6,5.6]],[r,[-.7,4.26,3.7,2.27,.3,2.09]]]){
+  assert(error(fn(now),reference)<error(fn(previous),reference));
+  assert.equal(fn(now).at(-1).toFixed(2),reference.at(-1).toFixed(2));
+ }
+ const day=result(now,codes,'2026-12-04'),spent=day.end.events.reduce((y,e)=>y+e.cost,0)/1e8;
+ assert.equal(spent.toFixed(2),'304.50');
+ assert.equal(day.end.events.filter(e=>e.code==='159915').length,1);
+ assert.deepEqual(minuteFit.windows.map(v=>v.toFixed(2)),['47.50','49.00','189.00']);
+ assert(minuteFit.windows.reduce((a,b)=>a+b)<spent);
+ assert(minuteFit.at1454<36&&minuteFit.at1454<minuteFit.windows[2]);
+ assert(minuteFit.excludingFirst[1]<43);
+ assert(error(minuteFit.withoutWaves,[47.5,49,189])<1.5);
+ assert(minuteFit.withoutChinext[0]>7);
+ const newer={...source,days:source.days.concat(makeDay(date,all,slots[10]))};
+ assert.deepEqual(pulseScenario(newer,'minute').days.at(-1),pulseScenario(newer,'nav').days.at(-1));
+ assert.throws(()=>pulseScenario({...source,minuteFit:null},'minute'),/missing NAV fit/);
+ assert.deepEqual(seed.days,file('./pulse-seed.json').days);
+});
