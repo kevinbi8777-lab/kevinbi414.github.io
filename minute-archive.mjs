@@ -70,7 +70,7 @@ export async function extendFull(book,nav,read=closedMinutes){
  assert.equal(rows.length,next.length);
  const days=rows.map((d,i)=>{
   assert(d.marketChecked&&d.status==='closed'&&d.asOf==='15:00');
-  return settled({date:d.date,events:d.events},next[i]);
+  return settled({date:d.date,events:d.events,...(d.pressure?{pressure:d.pressure}:{})},next[i]);
  });
  // Store only the last settled signal panel. Never change a daily NAV mark.
  const settledSignal=pending[k-1];

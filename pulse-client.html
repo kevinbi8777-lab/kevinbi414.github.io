@@ -21,13 +21,24 @@
  <button type="button" id="pulseUpdate">更新估算</button>
  </div>
 </div>
-<p id="pulseHypothesis" class="muted"></p>
+<div id="modeLine">
+ <div id="sellModes" role="group" aria-label="减仓情景"><button id="buyOnly" aria-pressed="true">只算买入</button><button id="withSales" aria-pressed="false">含减仓试算</button></div>
+ <label id="sellAdjust" hidden>候选量计入比例 <select id="sellFactor"><option value=".25">25%</option><option value=".5" selected>50%</option><option value="1">100%</option></select></label>
+ <p id="pulseHypothesis" class="muted"></p>
+</div>
 <style>
 #pulseBar{min-width:0}
 #pulseBar button{white-space:nowrap;min-width:80px}
 #pulseBar label{display:flex;gap:8px;align-items:center;min-width:0;color:var(--dim)}
 #pulseEnd,#pulseModel,#pulseUpdate{padding:6px 9px;min-height:36px;font-size:14px;max-width:100%}
-#pulseHypothesis{padding:8px 12px;margin:10px 0 4px;background:#f2f6fa;border-radius:6px;line-height:1.65}
+#modeLine{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;margin:10px 0 8px}
+#pulseHypothesis{margin:0;flex:1 1 305px;line-height:1.6;font-size:14px}
+#sellModes{display:flex;gap:3px;background:#eaf1f7;padding:4px;border-radius:8px}
+#sellModes button{border:0;background:transparent;padding:6px 15px;font-size:14px;font-weight:650;border-radius:5px;min-height:35px}
+#sellModes [aria-pressed=true]{background:#163b59;color:white}
+#sellAdjust{font-size:14px;color:var(--dim)}
+#sellFactor{min-height:34px;padding:4px 7px;font-size:14px}
+@media(max-width:680px){#sellModes{width:100%}#sellModes button{flex:1}#modeLine{gap:6px}#pulseHypothesis{font-size:13px}}
 #pulseCompare table{font-variant-numeric:tabular-nums}
 #pulseCompare .tbl{overflow-x:auto}
 #pulseCompare{margin:12px 0 18px;border-block:1px solid var(--line);padding:10px 0}
@@ -76,6 +87,13 @@ const renderPulse=(()=>{
  const endSelect=$('pulseEnd'),refresh=$('pulseUpdate');
  const knownDates=new Set(Array.from(endSelect.options,o=>o.value));
  const scenario=$('pulseModel');
+ let sales=location.hash==='#pulse-sales';
+ function salesMode(on){
+  sales=on;scenario.value='full';paint();
+ }
+ $('buyOnly').onclick=()=>salesMode(false);
+ $('withSales').onclick=()=>salesMode(true);
+ $('sellFactor').onchange=()=>paint();
  const model=(b,choice)=>choice==='full'?{...b,label:'一分钟放量模拟',replay:true,byNav:true,full:true}:pulseScenario(b,choice);
  let running=false,notice='',lastScope='',lastPull=0;
  const asDate=()=>new Date(Date.now()+28800000).toISOString();
@@ -186,12 +204,12 @@ const renderPulse=(()=>{
     '<p class="muted">单独移除三只 ETF 的金额目标后，平均绝对误差为 '+fmt(mae(fit.withoutFunds,[114,69,62]),2)+' 亿元。校准仍使用同期数据，无法确认实际买家和成交。</p>'+
     '<button type="button" data-cut="2026-12-04">查看 12 月 4 日模拟持仓</button></details>';
   for(const el of $('pulseCompare').querySelectorAll('[data-cut]'))el.onclick=()=>{
-   scenario.value='full';endSelect.value=el.dataset.cut;paint();$('pulseBar').scrollIntoView({block:'center'});
+   sales=false;scenario.value='full';endSelect.value=el.dataset.cut;paint();$('pulseBar').scrollIntoView({block:'center'});
   };
  }
  $('pulseRule').innerHTML='<h4>一分钟放量模拟</h4><p>自 2026 年 10 月 15 日起，25 只 ETF 均按分钟结束时间识别。跳过开盘集合竞价及 09:31。上午和下午分开，用前 30 分钟内至少 5 笔非零成交额的中位数作基准。单分钟成交至少 0.05 亿并超过基准的 1.75 倍时计入候选，间隔不超过 15 分钟的同基金候选合并。</p>'+
   '<p>金额以亿元计。每分钟得分为（成交额 − 基准）÷（1 + 基准 ÷ 0.1）×（1 + 4 × 全篮子成交额 ÷ 15），最后一项括号最高取 5。合计超过 14.64536 分时确认脉冲，并回溯到首个候选分钟。阈值按视频期 203 次校准，后续不设次数和金额目标。</p>'+
-  '<p>截至 12 月 21 日，历史成本用视频总额、分组和分时读数等事后拟合，含同日信号外成交。此后只计入命中分钟，投入按成交额减基准，以成交额和最高价乘成交份额的较小值为限，取其 10% 至 98% 范围，按最高价模拟买入。假设无卖出及费用，分红不再投入。用后续规则回放同一历史区间，投入为 6,211.14 亿元，收益率约 +0.7376%。这段历史参与过调参。</p>'+
+  '<p>截至 12 月 21 日，历史成本用视频总额、分组和分时读数等事后拟合，含同日信号外成交。此后只计入命中分钟，投入按成交额减基准，以成交额和最高价乘成交份额的较小值为限，取其 10% 至 98% 范围，按最高价模拟买入。原买入模型假设无卖出及费用，分红不再投入。用后续买入规则回放同一历史区间，投入为 6,211.14 亿元，收益率约 +0.7376%。这段历史参与过调参。</p>'+
   '<p>历史按 Wind 一分钟数据回放，盘中按东方财富已结束分钟计算，收盘与腾讯日线核对，待单位净值和分红齐备后结算。未通过复核时保留既有结果。行情和发布均可能延迟。</p>'+
   '<h4>旧版五分钟模式</h4><p>从 2026 年 10 月 15 日起分基金、分上午下午识别。排除 09:35 开盘段，用同半天此前最多 12 个有记录的五分钟段成交额中位数作基准，至少需要 4 段。基准为正且本段超过 3 倍时识别为异常。估算成交额为四价均值乘以成交份额。</p>'+
   '<p>同一只 ETF 相邻异常段间隔不超过 10 分钟就合并。异常段总额达到 10 亿元才确认一次脉冲，可能回溯至该次首段。零成交补段不提供价格，也不进入原始基准样本。</p>'+
@@ -200,7 +218,7 @@ const renderPulse=(()=>{
   '<p>同日回溯保留原有信号，用视频区间总额、收益、11 月两天的盈亏及六组数据拟合历史成本。按同一 ETF 同日除开盘段外的成交分配给最近信号，按各段最高价计份额，每段分配不超过估算成交额的 98%，异常段至少 20%。历史回溯使用了期后数据，无法作为当时可交易的信号。12 月 21 日之后按仅异常段规则接续。</p>'+
   '<p>净值回溯在以上分配约束下另加入 11 月 20 日及 12 月 4 日的校准数据，优先分配给异常段。已复核日按当日单位净值估值，其余日暂用场内价。净值是本模型的估值假设，视频没有披露完整算法。</p>'+
   '<p>上版分时校准仅对 12 月 4 日当天有脉冲的 5 只 ETF 使用一分钟量价。将每分钟归入相应五分钟段，按该分钟最高价模拟，成交额与份额上限均为 98%。优先分配给多只基金同时放量的时段。不同数据源全天成交份额相符，分段有差异。其余日期和后续交易日仍用五分钟数据。</p>'+
-  '<p>其余模式用新浪财经五分钟行情和未复权场内价估值。各模式均假设只买不卖、无交易费用，分红不再投入。盘后按腾讯日线复核，量差超过 1% 标记，超过 3%、收盘价不符、单只单日缺段超过 4 个或缺少净值校验时暂缓确认。分红随原有净值档案更新。行情可能延迟。</p>';
+  '<p>其余模式用新浪财经五分钟行情和未复权场内价估值。除减仓试算外均假设只买不卖。各模式均不计交易费用，分红不再投入。盘后按腾讯日线复核，量差超过 1% 标记，超过 3%、收盘价不符、单只单日缺段超过 4 个或缺少净值校验时暂缓确认。分红随原有净值档案更新。行情可能延迟。</p>';
  function paint(){
   const b=book(),until=endSelect.value==='auto'?b.days.at(-1).date:endSelect.value;
   for(const {date} of b.days){
@@ -210,10 +228,10 @@ const renderPulse=(()=>{
   }
   const provisional=b.days.at(-1).status!=='closed'&&until>=b.days.at(-1).date;
   const msg=endSelect.value==='auto'?
-   [scenario.value==='full'?(minuteNotice||'盘中每分钟检查已结束的一分钟行情。'):notice||'盘中每分钟检查，仅纳入已结束的五分钟段。',provisional?(b.days.at(-1).marketChecked?'收盘价已核，分红待净值更新后复核。':'当日分红和行情待盘后复核。'):''].filter(Boolean).join(' '):'历史回看 · 截止日固定，选择「最新行情」恢复更新。';
+   [scenario.value==='full'?(minuteNotice||'盘中每分钟检查已结束的一分钟行情。'):notice||'盘中每分钟检查，仅纳入已结束的五分钟段。',provisional?(b.days.at(-1).marketChecked?'收盘价已核，待完整清算后按净值及分红复核。':'当日分红和行情待盘后复核。'):''].filter(Boolean).join(' '):'历史回看 · 截止日固定，选择「最新行情」恢复更新。';
   const label=scenario.value==='high'?'每个异常段按最高价模拟，代表高成本压力情景。':scenario.value==='offer'?'每个异常段按最高价与收盘价的均值模拟，用来衡量价格假设的影响。':'';
   if(scenario.value==='full'){
-   $('pulseHypothesis').textContent='25 只 ETF 按一分钟识别。至 12 月 21 日为视频事后拟合，含信号外成交。'+(until>'2026-12-21'?'此后只按命中分钟续算。':'')+(provisional?'待净值确认的交易日暂按场内价估值。':'按盘后净值估值，计入现金分红。');
+   $('pulseHypothesis').textContent='25 只 ETF 按一分钟识别。至 12 月 21 日为视频事后拟合，含信号外成交。'+(until>'2026-12-21'?'此后只按命中分钟续算。':'')+(provisional?'完整清算前暂按场内价估值。':'按盘后净值估值，计入现金分红。');
   }else if(['minute','nav'].includes(scenario.value)){
    $('pulseHypothesis').textContent=(scenario.value==='minute'?'仅 12 月 4 日按分钟分配，信号仍按五分钟识别。':'')+(provisional?'最新一日暂用场内价，待净值复核。':'按盘后单位净值估值，计入现金分红。')+'截至 12 月 21 日为事后拟合，含同日异常段外成交。'+(until>'2026-12-21'?'此后仅用新异常段续算。':'');
   }else if(scenario.value==='replay'){
@@ -223,7 +241,16 @@ const renderPulse=(()=>{
   }else{
     $('pulseHypothesis').textContent=label?label+'投入按估算成交额减半份常态成交额计算。视频未披露实际买价，校准结果不代表账户收益。':'沿用滚动基准，按开高低收四价均值模拟。切换到「一分钟放量模拟」可查看校准结果。';
   }
-  drawPulse(model(b,scenario.value),relevant(),until,msg);
+  const full=scenario.value==='full',on=full&&sales;
+  $('sellModes').hidden=!full;
+  $('sellAdjust').hidden=!on;
+  $('buyOnly').setAttribute('aria-pressed',String(!on));$('withSales').setAttribute('aria-pressed',String(on));
+  const m=model(b,scenario.value);
+  if(on){
+   m.rotation=Number($('sellFactor').value);m.label='含减仓试算 '+$('sellFactor').selectedOptions[0].text;
+   $('pulseHypothesis').textContent='同只基金当日净赎回且放量分钟价格下跌时，将部分模拟买入改列为卖出。比例为情景假设，无法核实卖方。至 12 月 21 日的原买入量含视频事后拟合。';
+  }
+  drawPulse(m,relevant(),until,msg);
   compare();
  }
  function render(){
@@ -366,7 +393,7 @@ const renderPulse=(()=>{
  setInterval(poll,60000);
  setTimeout(poll,0);
  $('reviewData').addEventListener('toggle',()=>{if($('reviewData').open)compare()});
- const hashes={'#pulse-v5':'minute','#pulse-v5-cut':'minute','#pulse':'legacy','#pnPulse':'legacy','#pulse-video':'full','#pulse-track':'full','#pulse-dec4':'full','#pulse-nov26':'full','#pulse-nov27':'full','#pulse-nav':'nav','#pulse-nav-cut':'nav','#pulse-replay':'replay','#pulse-replay-cut':'replay','#pulse-signal':'signal','#pulse-high':'high','#pulse-offer':'offer','#pulse-high-cut':'high','#pulse-signal-cut':'signal'};
+ const hashes={'#pulse-sales':'full','#pulse-v5':'minute','#pulse-v5-cut':'minute','#pulse':'legacy','#pnPulse':'legacy','#pulse-video':'full','#pulse-track':'full','#pulse-dec4':'full','#pulse-nov26':'full','#pulse-nov27':'full','#pulse-nav':'nav','#pulse-nav-cut':'nav','#pulse-replay':'replay','#pulse-replay-cut':'replay','#pulse-signal':'signal','#pulse-high':'high','#pulse-offer':'offer','#pulse-high-cut':'high','#pulse-signal-cut':'signal'};
  if(hashes[location.hash]){
   setTimeout(()=>{
    scenario.value=hashes[location.hash];

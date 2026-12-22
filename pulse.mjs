@@ -1,3 +1,6 @@
+import {supplement} from './interim.mjs';
+import {rotationResult,saleEvidence} from './rotation.mjs';
+import {closedMinutes} from './minute-feed.mjs';
 import {addFull} from './minute-archive.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -75,6 +78,23 @@ async function previous(prior,site,nav){
 export async function addPulse(profit,prior,site,current){
  const nav=JSON.parse(profit.raw);
  const full=await addFull(nav,prior,site,current);
+ const ledger=JSON.parse(full.raw);
+ const seedSales=JSON.parse(await src('sell-seed.json'));
+ // Recover derived pressure when the live fallback published only the old format.
+ const missing=ledger.days.filter(d=>!seedSales[d.date]&&!d.pressure&&d.events.length).slice(-5);
+ if(missing.length){
+  try{
+   const checked=await closedMinutes(missing.map(d=>d.date));
+   checked.forEach((d,i)=>{
+    assert.deepEqual(missing[i].events,d.events);
+    missing[i].pressure=d.pressure;
+   });
+  }catch{console.warn('Reduction evidence incomplete, hold unverified sessions.')}
+ }
+ ledger.salesByDay=saleEvidence(ledger,profit.flows,seedSales);
+ supplement(ledger,seedSales);
+ full.raw=JSON.stringify(ledger);
+ current.oneHash=digest(full.raw);
  const old=await previous(prior,site,nav);
  let archive=old,latest=null;
  try{archive=await extendPulse(old,nav)}catch{console.warn('ETF pulse: no new verified close')}
@@ -111,7 +131,7 @@ export async function addPulse(profit,prior,site,current){
  const [body,draw]=panel.split('<!-- PULSE SCRIPT -->'),[navBar,js]=client.split('<!-- PULSE CLIENT -->');
  const marker='<!-- PULSE VIEW -->',start='const renderFlow=(()=>{',hook='renderAudit(fs);renderFlow();';
  assert(profit.html.includes(marker)&&profit.html.includes(start)&&profit.html.includes(hook)&&js&&draw);
- const inject=[pulseResult.toString(),pulseScenario.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest)).replace('/*FULL*/',()=>full.raw).replace('/*FAST*/',()=>full.current)].join('\n');
+ const inject=[rotationResult.toString(),pulseResult.toString(),pulseScenario.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest)).replace('/*FULL*/',()=>full.raw).replace('/*FAST*/',()=>full.current)].join('\n');
  const html=profit.html.replace(marker,()=>navBar+body)
   .replace(start,()=>inject+'\n'+start)
   .replace(hook,hook+'renderPulse();');

@@ -1,3 +1,4 @@
+import {interimPanel} from './interim.mjs';
 import {enhanceEtf} from './dashboard.mjs';
 // Only the shared sites' public responses go into the static release.
 import assert from 'node:assert/strict';
@@ -75,7 +76,7 @@ function makeEtf(html,e){
  // Only the ETF view may load the derived same-origin archive and the fixed
  // live pulse endpoint. Reject any other newly introduced network code.
  const etfReload=reload.replace('Date.now()', "Date.now()+(location.hash.startsWith('#pulse')?location.hash:'')");
- return secure(enhanceEtf(html).replaceAll('window.location.reload()',etfReload),true);
+ return secure(enhanceEtf(html).replace('<div id="stats"',()=>interimPanel(e)+'<div id="stats"').replaceAll('window.location.reload()',etfReload),true);
 }
 // Daily returns commonly come from two integer prices. Store a small price
 // difference only when decoding it yields exactly the same JavaScript number.

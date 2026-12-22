@@ -144,5 +144,5 @@ export async function addProfit(flow,e,prior,site,current){
  const before='<section class="card" id="july"';
  assert(flow.html.includes(before));
  const html=flow.html.replace(before,()=>markup+before);
- return {html,raw};
+ return {html,raw,flows};
 }

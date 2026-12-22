@@ -1,3 +1,4 @@
+import {sellInputs} from './sell-input.mjs';
 import {codes} from './pulse-core.mjs';
 import {pool,closingSnapshot,dailyQuotes} from './pulse-feed.mjs';
 import {fetchMinutes} from './minute-source.mjs';
@@ -80,8 +81,14 @@ function result(date,tape,asOf,status,source){
   codes.every((c,i)=>day.close[i]===tape[c].at(-1)[4]),'inconsistent minute marks');
  check(Array.isArray(day.events)&&Array.isArray(day.misses)&&day.misses.length===0&&
   Array.isArray(day.warnings)&&Array.isArray(day.recovered),'incomplete minute result');
+ // Missing direction evidence should never interrupt price or buy-only updates.
+ let pressure;
+ if(!source.compute&&asOf==='15:00'){
+  try{pressure=sellInputs(day.events,tape)}catch{console.warn('Minute direction needs review',date)}
+ }
  // Never attach the raw tape or the archived source responses.
- return {date,asOf,close:day.close,events:day.events,misses:day.misses,warnings:day.warnings,
+ return {date,asOf,close:day.close,events:day.events,
+  ...(pressure?{pressure}:{}),misses:day.misses,warnings:day.warnings,
   recovered:day.recovered,status,marketChecked:status!=='intraday',...(withActivity?{activity:day.activity}:{})};
 }
 
