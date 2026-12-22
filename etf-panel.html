@@ -22,7 +22,7 @@
  </div>
  <details class="muted" id="flowExplain"><summary>计算方法与数据来源</summary>
   <p>以 2026 年 6 月 30 日清算份额为起点。逐只基金当日净额 =（当日份额 − 前一交易日份额）× 当日单位净值。正值计入累计增加额，负值的绝对值计入累计减少额。累计净额为两者之差，先按分加总再展示为亿元。逐日正负净额无法还原基金的实际申购、赎回流水。</p>
-  <p>本表采用公开清算数据，跟随上方的指数和基金筛选。表内可独立回看历史截止日，个人 CSV 只影响原看板。<span id="flowLarge"></span> 原短期图表仍对份额变化超过 35% 的记录标记待核，本表按公告份额计算并单独标记。遇到疑似拆分或缺失交易日时保留最近完整累计。</p>
+  <p>本表采用公开清算数据，跟随上方的指数和基金筛选。表内可独立回看历史截止日，个人 CSV 只影响原看板。<span id="flowLarge"></span> 单日份额变化超过 35% 的记录按公告份额折算，并单独标记待核。遇到疑似拆分或缺失交易日时保留最近完整累计。</p>
   <p>历史份额来自<a href="https://www.sse.com.cn/market/funddata/volumn/etfvolumn/" target="_blank" rel="noopener">上交所</a>和<a href="https://github.com/wj624/national-team-etf-flow/blob/main/_etf_shares_cache.json" target="_blank" rel="noopener">深交所数据公开存档</a>，后续随沪深清算快照更新。单位净值采用<a href="https://fundf10.eastmoney.com/jjjz_510300.html" target="_blank" rel="noopener">天天基金历史净值</a>。</p>
  </details>
  <details class="muted" id="flowVideoCheck">
@@ -95,8 +95,9 @@
 }
 </style>
 <!-- FLOW SCRIPT -->
+const shareFlows=/*FLOW_BOOK*/;
 const renderFlow=(()=>{
- const book=/*FLOW_BOOK*/;
+ const book=shareFlows;
  const entries=book.rows;
  const latest=entries.at(-1)[0],first=entries[0][0];
  const large=new Set(book.large.map(([d,c])=>d+c));

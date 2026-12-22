@@ -1,0 +1,165 @@
+/* Keep the original palette and type. Separate scroll layers on mobile WebKit. */
+:root{scroll-padding-top:12px}
+header .hero{padding-block:19px;align-items:center}
+.hero h1{font-size:clamp(26px,3.2vw,38px);margin:1px 0}
+.hero p{margin:0;font-size:14px}
+main.wrap{padding-top:16px}
+main>.note{font-size:14px;padding:8px 14px;margin-bottom:12px}
+main>.controls{margin-bottom:5px}
+main>.controls a,.videoJump a{align-self:center;font-size:14px;text-decoration:none;font-weight:650}
+main>.controls a:hover,.videoJump a:hover{text-decoration:underline}
+#download{font-size:14px}
+#status:empty{display:none}
+#publicSnapshotState{font-size:13px;margin:8px 0 14px;overflow-wrap:anywhere}
+#stats{font-variant-numeric:tabular-nums}
+#stats .card{padding:14px 16px}
+#stats .number{font-size:clamp(21px,2.45vw,34px);margin:8px 0;letter-spacing:-.025em}
+#stats h3{font-size:15px}
+#stats .muted{font-size:13px}
+.linkBtn{border:0;font-size:inherit;color:#174d74;text-decoration:underline;text-underline-offset:3px;padding:2px 4px;min-height:24px;background:transparent}
+.flag,#rows .flag,#dailyView .flag{font-weight:600;color:#825400;background:#fff4ce;border-radius:4px;padding:1px 5px}
+td .flag{width:fit-content;margin:3px 0 0 auto}
+#inspectDays{border-left:4px solid var(--accent)}
+#inspectDays p{font-size:14px}
+#inspectDays td{padding-block:7px}
+main>.card h2,.split h2{font-size:21px}
+main>.card,.split>.card{min-width:0}
+.holdFold,.videoJump{padding-top:6px;margin:8px 0;font-size:14px;color:#214f71}
+.holdFold{border-top:1px solid var(--line);padding:10px 0 0}
+.holdFold[open]{color:var(--ink)}
+#profit .pnModes{margin-bottom:9px}
+#profit .pnModes h2{font-size:21px}
+#pnFixed>p,#pnPulse p{margin-block:6px}
+#pnFixed #pnGrid,#pulseView .tbl,#holdings .tbl,#dailyView .tbl,#bars{isolation:isolate;overflow:auto;contain:paint;background:#fff;overscroll-behavior-inline:contain}
+#bars{position:relative}
+#bars svg{overflow:hidden}
+#groups{font-variant-numeric:tabular-nums;margin-top:5px;gap:7px}
+#groups .group{grid-template-columns:77px minmax(0,1fr) 113px;gap:6px}
+#groups .group span{white-space:nowrap;text-align:right;font-weight:650}
+#groups .group small{font-size:12px;font-weight:400;display:inline-block;min-width:32px}
+#groups .track{height:10px;position:relative;border-radius:2px;background:#f1f5f8}
+#groups .track::after{content:"";position:absolute;left:50%;top:-9px;bottom:-9px;border-left:1px solid #8297a7}
+#groups .fill{position:absolute;height:100%;border-radius:1px}
+#groups .fill.up{background:#a93429}
+#groups .fill.down{background:#276287}
+.groupAxis{display:grid;grid-template-columns:1fr auto 1fr;gap:3px;margin:10px 119px 7px 83px;color:var(--dim);font-size:12px}
+.groupAxis span:last-child{text-align:right;color:var(--up)}
+.groupAxis span:first-child{color:var(--down)}
+#holdings .tbl,#dailyView .tbl{max-height:472px;border:1px solid var(--line);border-radius:7px}
+#holdings table,#dailyView table{border-collapse:separate;border-spacing:0;font-size:15px}
+#holdings th,#dailyView th{position:sticky;top:0;z-index:2}
+#holdings :is(th,td),#dailyView :is(th,td){padding:8px 12px}
+#holdings :is(th,td):first-child,#dailyView :is(th,td):first-child{position:sticky;left:0;box-shadow:1px 0 var(--line)}
+#holdings td:first-child,#dailyView td:first-child{background:#fff;z-index:1}
+#holdings th:first-child,#dailyView th:first-child{z-index:3}
+#holdings td:first-child button{font-weight:700}
+#holdings :is(input,select),#detailSelect,#signalRefresh{min-height:37px;padding:6px 9px;font-size:14px}
+#holdings td small{font-size:12px}
+#holdings td:nth-child(2),#dailyView td:nth-child(2){font-weight:700}
+#dailyView .large.up td{background:#fff2ee}
+#dailyView .large.down td{background:#eaf4fb}
+#dailyView .large td small{color:inherit}
+#dailyView .large td:first-child{font-weight:700}
+#signalMetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--line);margin:12px 0;background:#f3f7fa;font-variant-numeric:tabular-nums}
+#signalMetrics>div{padding:13px 18px}
+#signalMetrics>div+div{border-left:1px solid var(--line)}
+#signalMetrics h3{display:flex;align-items:center;min-height:33px;gap:10px;font-size:15px;flex-wrap:wrap}
+#signalMetrics strong{display:block;font-size:28px;letter-spacing:-.02em;color:#163b59}
+#signalMetrics select{min-height:30px;padding:3px 6px;font-size:13px;font-weight:500}
+#signalMetrics p{font-size:13px;color:var(--dim);margin:2px 0}
+#syncStrip{color:#194a6f;font-size:15px;font-weight:600;line-height:1.7;margin-bottom:10px}
+#detailTabs{display:flex;gap:3px;background:#eaf1f7;padding:4px;border-radius:8px;width:fit-content;margin:14px 0}
+#detailTabs button{flex:1 0 auto;white-space:nowrap;border:0;background:none;font-size:14px;border-radius:5px;padding:6px 16px;min-height:36px}
+#detailTabs [aria-pressed=true]{background:#163b59;color:white}
+#detail label{font-size:14px}
+#detail #fiveView>.card{padding:0;border:0;margin:0;box-shadow:none}
+#detail #fiveView h2{font-size:16px}
+#oneCursor{width:min(100%,600px);accent-color:#174d74;padding:0;vertical-align:middle}
+#oneReadout{font-variant-numeric:tabular-nums;color:#163b59;font-weight:650}
+#strength,#minute{max-width:1000px}
+#oneView,#fiveView{max-width:1000px;margin-inline:auto}
+.compactYi{display:none}
+#oneReadout{font-variant-numeric:tabular-nums}
+#holdings .minor label{min-width:0}
+#holdings .minor input{width:100%}
+#holdings .minor #order{width:100%}
+#reviewData>summary{color:#174d74}
+#reviewData>section.card{border:none;border-top:1px solid var(--line);box-shadow:none;border-radius:0;margin:6px 0;padding:10px 0}
+#reviewData #pulseCompare details{scroll-margin:20px}
+#reviewData summary{line-height:1.7}
+#reviewData #pulseCompare .tbl{max-width:100%}
+#reviewData #pulseCompare th{background:#eef4f8}
+#reviewData #pulseCompare table{border-spacing:0}
+@media(min-width:1051px){
+ main>.split{grid-template-columns:minmax(0,1.58fr) minmax(385px,1fr)}
+ #bars{margin-top:clamp(12px,3vw,42px)}
+ main>.controls{column-gap:18px}
+}
+@media(max-width:680px){
+ header .hero{padding:13px 15px;display:flex;align-items:center;position:relative}
+ .hero .minor{position:absolute;top:12px;right:13px}
+ .hero #asof{display:none}
+ .hero p{display:none}
+ .hero h1{font-size:25px}
+ .hero .kicker{font-size:11px}
+ #pageRefresh{font-size:14px;min-height:36px}
+ main.wrap{padding:10px}
+ main>.controls{gap:6px;align-items:center}
+ main>.controls label{font-size:12px;flex:1 1 125px}
+ main>.controls select{font-size:14px;min-height:36px;padding:6px;width:100%}
+ main>.controls label:nth-child(3){flex-basis:55%}
+ main>.controls a{font-size:13px;order:5}
+ #download{font-size:13px;padding:6px 9px;min-height:36px}
+ #publicSnapshotState,.note{font-size:12px!important}
+ #stats .card{padding:10px 9px;margin:0}
+ #stats{margin-bottom:10px;gap:7px}
+ #stats .number{font-size:clamp(18px,5.6vw,26px);margin:5px 0}
+ #stats h3{font-size:13px;line-height:1.45}
+ #stats .muted{font-size:12px}
+ main>.card,.split>.card{padding:12px;margin-bottom:10px}
+ main>.split{gap:0;grid-template-columns:minmax(0,1fr)}
+ main>.card h2,.split h2,#profit .pnModes h2{font-size:18px}
+ #groups .group{grid-template-columns:68px minmax(0,1fr) 97px;font-size:13px}
+ #groups .group small{min-width:24px;font-size:11px}
+ .groupAxis{margin-right:103px;margin-left:74px}
+ #bars svg{min-width:580px}
+ #holdings .minor{width:100%}
+ #holdings .minor label{flex:1}
+ #holdings :is(th,td),#dailyView :is(th,td){padding:7px;font-size:13px}
+ #holdings td:first-child{white-space:normal;min-width:111px;max-width:120px}
+ #holdings td:first-child button{text-align:left;font-size:13px}
+ #dailyView th{white-space:normal}
+ #signalMetrics{display:flex;flex-direction:column}
+ #signalMetrics>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:9px 12px}
+ #signalMetrics>div+div{border:0;border-top:1px solid var(--line)}
+ #signalMetrics p{grid-column:1/-1}
+ #signalMetrics strong{font-size:21px}
+ #signalMetrics h3{font-size:14px;gap:5px}
+ #detailTabs{width:100%}
+ #detailTabs button{font-size:13px;padding:6px 3px}
+ #strength svg text{font-size:22px}
+ #inspectDays .desk{display:none}
+ #inspectDays .compactYi{display:inline}
+ #inspectDays .tbl :is(th,td){font-size:13px;padding:8px 4px}
+ #inspectDays p{font-size:13px}
+ #inspectDays td button{font-size:13px}
+ main>.controls a{margin-right:8px}
+ #holdings .minor{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ #holdings .minor :is(input,select){font-size:13px;padding:5px 6px}
+ #holdings td:first-child small{font-size:11px}
+ #holdings td:first-child{min-width:125px;max-width:140px}
+ #holdings th:nth-child(2),#holdings th:nth-child(3){min-width:85px}
+ #holdings td:first-child button{font-size:12px}
+ #stats .muted{line-height:1.45}
+ #signals .sect h2{font-size:17px}
+ #signals #signalRefresh{font-size:13px;padding:5px 7px}
+ #signalMetrics h3{font-size:13px}
+ #signals .sect{gap:6px}
+ #pulseCompare .figures :is(td,th){font-size:12px;padding:6px 4px}
+ #pulseCompare .figures :is(td,th):first-child{white-space:normal;max-width:82px}
+ #pulseCompare .figures .oldSignal{display:none}
+ #reviewData .controls label{max-width:100%}
+
+ #detail #detailSelect{max-width:220px}
+}
+@media(max-width:360px){#stats h3{font-size:12px}#groups .group small.muted{display:none}#groups .group small.flag{display:block;margin-left:auto;width:fit-content}#groups .group{grid-template-columns:68px minmax(0,1fr) 68px}.groupAxis{margin-right:74px}#detailTabs button{font-size:12px}}

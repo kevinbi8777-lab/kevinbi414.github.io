@@ -74,14 +74,15 @@ function verify(tape,date,daily){
  }
 }
 function result(date,tape,asOf,status,source){
- const day=(source.compute||minuteDay)(date,tape,asOf);
+ const withActivity=status!=='closed'&&!source.compute;
+ const day=source.compute?source.compute(date,tape,asOf):minuteDay(date,tape,asOf,withActivity);
  check(day.date===date&&day.asOf===asOf&&day.close?.length===codes.length&&
   codes.every((c,i)=>day.close[i]===tape[c].at(-1)[4]),'inconsistent minute marks');
  check(Array.isArray(day.events)&&Array.isArray(day.misses)&&day.misses.length===0&&
   Array.isArray(day.warnings)&&Array.isArray(day.recovered),'incomplete minute result');
  // Never attach the raw tape or the archived source responses.
  return {date,asOf,close:day.close,events:day.events,misses:day.misses,warnings:day.warnings,
-  recovered:day.recovered,status,marketChecked:status!=='intraday'};
+  recovered:day.recovered,status,marketChecked:status!=='intraday',...(withActivity?{activity:day.activity}:{})};
 }
 
 export async function liveMinute(ms=Date.now(),source={}){

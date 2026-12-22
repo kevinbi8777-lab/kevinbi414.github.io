@@ -15,7 +15,9 @@ function midpoint(values){
 }
 // Input arrays start at 09:31. Exclude the first bar and independent
 // opening auction from both the baseline and the event universe.
-export function identify(values,highs,volumes){
+// The optional collector follows the exact same decisions as the event scan.
+// Keep display rounding and the index list out of the valuation records.
+export function identify(values,highs,volumes,byCode=null){
  const n=values[0].length;
  check(n>0&&n<=240&&values.length===codes.length);
  const total=Array(n).fill(0),events=[];
@@ -25,19 +27,27 @@ export function identify(values,highs,volumes){
  }
  for(const [j,code] of codes.entries()){
   const a=values[j];
+  const series=byCode?(byCode[code]={strength:Array(n).fill(null),hits:[]}):null;
+  const pending=series?[]:null;
   let last=-1,ev=null;
   function flush(){
-   if(ev&&ev.score>threshold)events.push(ev);
+   if(ev&&ev.score>threshold){
+    events.push(ev);
+    if(series)series.hits.push(...pending);
+   }
+   if(pending)pending.length=0;
    ev=null;
   }
   for(let i=1;i<n;i++){
    if(i===120||i-last>15)flush();
-   if(a[i]<.05)continue;
+   if(!series&&a[i]<.05)continue;
    const ref=midpoint(a.slice(Math.max(i<120?1:120,i-30),i));
-   if(!(a[i]>1.75*ref))continue;
+   if(series&&Number.isFinite(ref))series.strength[i]=Math.round(100*a[i]/ref)/100;
+   if(a[i]<.05||!(a[i]>1.75*ref))continue;
    const h=highs[j][i],v=volumes[j][i];
    check(h>0&&Number.isFinite(h)&&Number.isSafeInteger(v)&&v>0);
    if(!ev)ev={code,from:clock[i],time:clock[i],bars:0,peak:0,score:0,cost:0,qty:0};
+   if(pending)pending.push(i);
    last=i;ev.time=clock[i];ev.bars++;ev.peak=Math.max(ev.peak,a[i]/ref);
    ev.score+=(a[i]-ref)/(1+ref/.1)*(1+4*Math.min(1,total[i]/15));
    const cap=Math.min(a[i]*1e8,h*v);
@@ -48,7 +58,7 @@ export function identify(values,highs,volumes){
  }
  return events.sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code));
 }
-export function minuteDay(date,tape,asOf){
+export function minuteDay(date,tape,asOf,withActivity=false){
  const n=clock.indexOf(asOf)+1;
  check(n>0);
  const amounts=[],highs=[],volumes=[],close=[];
@@ -64,5 +74,13 @@ export function minuteDay(date,tape,asOf){
   }
   amounts.push(a);highs.push(h);volumes.push(v);close.push(rows[n][4]);
  }
- return {date,asOf,events:identify(amounts,highs,volumes),close,misses:[],warnings:[],recovered:[]};
+ const byCode=withActivity?{}:null;
+ const day={date,asOf,events:identify(amounts,highs,volumes,byCode),close,misses:[],warnings:[],recovered:[]};
+ if(byCode){
+  // Index zero is 09:31. The tape includes a separate auction at position zero.
+  // Only confirmed hits get amounts. Preserve the original yuan precision.
+  for(const code of codes)byCode[code].hits=byCode[code].hits.map(i=>[i,tape[code][i+1][6]]);
+  day.activity={v:1,byCode};
+ }
+ return day;
 }

@@ -10,7 +10,7 @@
    <div id="pulseChart"></div>
    <div id="pulseMoney"></div>
   </div>
-  <p class="muted">放量模拟按异常成交推算买入。公开行情无法确认买家、买卖方向或国家队的实际成本。</p>
+  <p class="muted">仅累计疑似买入脉冲，不含减仓或赎回。公开行情无法确认买方身份、交易方向或实际成本。</p>
   <details id="pulseGaps" class="muted" hidden>
    <summary id="pulseGapTitle"></summary>
    <p>同一时段的新浪 15 分钟和 30 分钟成交量扣除已有五分钟成交量，余量均为零时，缺段记零成交，价格留空，不生成买入。仍缺失的记录不参与估算。</p>
@@ -63,7 +63,7 @@
 #pulseSummary strong{display:block;font-size:clamp(30px,3vw,40px);line-height:1.25;letter-spacing:-.025em;margin:4px 0;overflow-wrap:anywhere}
 #pulseSummary .pulseHeld{display:inline-block;white-space:nowrap}
 #pulseChart{padding:9px 17px 9px 0;min-width:0}
-#pulseChart svg{display:block;height:110px;width:100%;outline-offset:2px}
+#pulseChart svg{display:block;height:110px;width:100%;overflow:hidden;outline-offset:2px}
 #pulseChart svg:focus-visible{outline:2px solid var(--accent)}
 #pulseChart text{font-family:inherit;fill:var(--dim);font-size:12px}
 #pulseChart div{text-align:center;color:#27435b;min-height:20px;font-size:13px}
@@ -252,19 +252,20 @@ function drawPulse(book,roster,until,message){
  const valid=line.map(([,v],i)=>Number.isFinite(v)?i:-1).filter(i=>i>=0);
  function renderTrend(){
   if(!valid.length){chartBox.replaceChildren();return}
-  const width=Math.max(245,chartBox.clientWidth-20),left=9,right=width-65;
+  const width=Math.max(224,chartBox.clientWidth-18),left=32,right=width-59;
   const high=Math.max(0,...valid.map(i=>line[i][1])),low=Math.min(0,...valid.map(i=>line[i][1]));
-  const x=i=>left+(right-left)*i/Math.max(1,line.length-1);
-  const y=v=>high===low?45:9+(high-v)*74/(high-low);
+  const x=i=>line.length===1?(left+right)/2:left+(right-left)*i/(line.length-1);
+  const y=v=>high===low?47:11+(high-v)*71/(high-low);
   const path=valid.map((i,j)=>(valid[j-1]===i-1?'L':'M')+x(i).toFixed(2)+' '+y(line[i][1]).toFixed(2)).join('');
   const ink=rate<0?'#1d597f':'#a93429';
-  chartBox.innerHTML='<svg tabindex="0" role="img" aria-label="放量模拟含息盈亏走势，左右方向键逐日查看" viewBox="0 0 '+width+' 110" preserveAspectRatio="none">'+
-   '<path d="M'+left+' '+y(0)+'H'+right+'" stroke="#c7d4df" stroke-dasharray="3 4"/>'+
+  chartBox.innerHTML='<svg tabindex="0" role="img" aria-label="放量模拟含息盈亏走势，虚线为 0% 盈亏平衡线，左右方向键逐日查看" viewBox="0 0 '+width+' 110" preserveAspectRatio="none">'+
+   '<path class="pnAxis" d="M'+left+' '+y(0)+'H'+right+'"/>'+
+   '<text class="pnZero" text-anchor="end" x="'+(left-8)+'" y="'+(y(0)+4)+'">0%</text>'+
    '<path d="'+path+'" stroke="'+ink+'" stroke-width="2" stroke-linejoin="round" fill="none"/>'+
-   '<circle r="3.6" fill="'+ink+'"/><text x="'+left+'" y="103">'+esc(line[0][0].slice(5))+'</text>'+
+   '<circle r="3.6" fill="'+ink+'"/><text text-anchor="'+(line.length>1?'start':'middle')+'" x="'+x(0)+'" y="103">'+esc(line[0][0].slice(5))+'</text>'+
    (line.length>1?'<text text-anchor="end" x="'+right+'" y="103">'+esc(line.at(-1)[0].slice(5))+'</text>':'')+
-   '<text text-anchor="end" x="'+(width-1)+'" y="'+(y(high)+4)+'">'+fmt(high,1)+'%</text>'+
-   (high===low?'':'<text text-anchor="end" x="'+(width-1)+'" y="'+(y(low)+4)+'">'+fmt(low,1)+'%</text>')+'</svg><div></div>';
+   (high>0?'<text text-anchor="end" x="'+(width-1)+'" y="'+(y(high)+4)+'">'+fmt(high,1)+'%</text>':'')+
+   (low<0?'<text text-anchor="end" x="'+(width-1)+'" y="'+(y(low)+4)+'">'+fmt(low,1)+'%</text>':'')+'</svg><div></div>';
   const svg=chartBox.querySelector('svg'),dot=svg.querySelector('circle'),tip=chartBox.querySelector('div');
   let index;
   function show(i){

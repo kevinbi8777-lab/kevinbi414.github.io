@@ -1,3 +1,4 @@
+import {checkActivity} from './market-metrics.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {digest} from './flows.mjs';
@@ -71,6 +72,11 @@ export async function extendFull(book,nav,read=closedMinutes){
   assert(d.marketChecked&&d.status==='closed'&&d.asOf==='15:00');
   return settled({date:d.date,events:d.events},next[i]);
  });
+ // Store only the last settled signal panel. Never change a daily NAV mark.
+ const settledSignal=pending[k-1];
+ if(settledSignal?.activity&&checkActivity(settledSignal,codes)){
+  book={...book,lastSignal:{date:settledSignal.date,asOf:settledSignal.asOf,activity:settledSignal.activity}};
+ }
  const until=days.at(-1).date;
  return validateFull({...book,pending:pending.slice(k),days:book.days.concat(days),dividends:nav.dividends.filter(([d])=>afterStart(d)&&d<=until)},nav);
 }
@@ -117,13 +123,29 @@ export async function addFull(nav,prior,site,current){
  }
  try{archive=await extendFull(archive,nav)}catch(e){console.warn('One-minute settlement withheld',String(e.message).slice(0,90))}
  assert(!prior?.oneThrough||end(archive)>=prior.oneThrough);
- const update=await updateFull(archive,minuteFrame());
+ // Before the first activity-aware build, upgrade only the last checked
+ // quote. All prior event records and settled values stay immutable.
+ const frame=minuteFrame(),held=archive.pending?.at(-1);
+ if(held&&held.date===frame.date&&!held.activity){
+  for(const read of [liveMinute,serviceClose]){
+   try{
+    const d=await read();
+    if(!d?.marketChecked||d.date!==held.date||d.priorDate!==held.priorDate||!checkActivity(d,codes))continue;
+    assert.deepEqual(d.close,held.close);
+    assert.deepEqual(d.events,held.events);
+    held.activity=d.activity;
+    break;
+   }catch{console.warn('Minute activity upgrade not available')}
+  }
+ }
+ const update=await updateFull(archive,frame);
  archive=update.archive;
  let latest=update.latest;
  if(latest?.marketChecked&&nav.rows.at(-1)[0]===latest.date){
   archive=await extendFull(archive,nav);
   latest=null;
  }
+ if(archive.lastSignal?.date!==end(archive))delete archive.lastSignal;
  const raw=JSON.stringify(archive);
  current.oneHash=digest(raw);
  current.oneThrough=end(archive);

@@ -51,11 +51,14 @@
 #pnSummary{padding:16px 20px}
 #pnSummary strong{display:block;font-size:clamp(30px,3vw,40px);letter-spacing:-.025em;line-height:1.25;margin:3px 0}
 #pnChart{padding:9px 18px 9px 0;min-width:0}
-#pnChart svg{display:block;width:100%;height:113px;overflow:visible}
+#pnChart svg{display:block;width:100%;height:113px;overflow:hidden}
 #pnChart text{font-family:inherit;fill:var(--dim);font-size:12px}
-#pnChart .pnAxis{stroke:#c7d4df;stroke-dasharray:3 4}
+#profit .pnAxis{stroke:#617c91;stroke-width:1.35;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
+#profit .pnZero{fill:#355572;font-size:12px;font-weight:650}
 #pnChart .pnHover{font-size:13px;text-align:center;color:#27435b;min-height:20px}
 #pnNotice{margin:7px 0 13px}
+/* Contain sticky header and column paint within each scrollport. */
+#pnGrid,#pulseGrid,#pulseEventGrid{position:relative;isolation:isolate;contain:paint;background:#fff;min-width:0;max-width:100%;overflow:auto;scroll-padding-top:58px}
 #pnGrid{max-height:307px;border:1px solid var(--line);border-radius:7px;overscroll-behavior:contain;margin:8px 0 12px}
 #pnGrid table{border-collapse:separate;border-spacing:0;font-size:15px}
 #pnGrid th,#pnGrid td{padding:7px 12px}
@@ -104,21 +107,23 @@ const renderProfit=(()=>{
  const series=$('pnChart');
  function chart(){
   if(!result||result.rate==null){series.innerHTML='';return}
-  const line=result.curve,w=Math.max(224,series.clientWidth-22),x0=9,x1=w-56;
+  const line=result.curve,w=Math.max(224,series.clientWidth-18),x0=32,x1=w-59;
   const lo=Math.min(0,...line.map(p=>p[1])),hi=Math.max(0,...line.map(p=>p[1]));
-  const x=i=>x0+i*(x1-x0)/Math.max(1,line.length-1);
-  const y=v=>hi===lo?49:9+(hi-v)*77/(hi-lo);
+  const x=i=>line.length===1?(x0+x1)/2:x0+i*(x1-x0)/(line.length-1);
+  const y=v=>hi===lo?48:11+(hi-v)*73/(hi-lo);
   const path=line.map((p,i)=>(i?'L':'M')+x(i).toFixed(2)+' '+y(p[1]).toFixed(2)).join('');
   const end=line.length-1;
   const ink=result.rate<0?'#1d597f':'#a93429';
-  series.innerHTML='<svg role="img" aria-label="区间含息盈亏率走势" viewBox="0 0 '+w+' 113" preserveAspectRatio="none">'+
-    '<path class="pnAxis" d="M'+x0+' '+y(0)+'H'+x1+'"/>'+
+  series.innerHTML='<svg role="img" aria-label="区间含息盈亏率走势，虚线为 0% 盈亏平衡线" viewBox="0 0 '+w+' 113" preserveAspectRatio="none">'+
     '<path d="'+path+'L'+x(end)+' '+y(0)+'H'+x0+'Z" fill="'+ink+'" opacity=".08"/>'+
+    '<path class="pnAxis" d="M'+x0+' '+y(0)+'H'+x1+'"/>'+
+    '<text class="pnZero" text-anchor="end" x="'+(x0-8)+'" y="'+(y(0)+4)+'">0%</text>'+
     '<path d="'+path+'" stroke="'+ink+'" stroke-width="2" stroke-linejoin="round" fill="none"/>'+
     '<circle id="pnDot" cx="'+x(end)+'" cy="'+y(result.rate)+'" r="3.6" fill="'+ink+'"/>'+
-    '<text x="'+x0+'" y="106">'+result.start.slice(5)+'</text><text text-anchor="end" x="'+x1+'" y="106">'+result.end.slice(5)+'</text>'+
-    '<text text-anchor="end" x="'+(w-1)+'" y="'+(y(hi)+4)+'">'+fmt(hi,1)+'%</text>'+
-    (lo===hi?'':'<text text-anchor="end" x="'+(w-1)+'" y="'+(y(lo)+4)+'">'+fmt(lo,1)+'%</text>')+'</svg>'+
+    '<text text-anchor="'+(end?'start':'middle')+'" x="'+x(0)+'" y="106">'+result.start.slice(5)+'</text>'+
+    (end?'<text text-anchor="end" x="'+x1+'" y="106">'+result.end.slice(5)+'</text>':'')+
+    (hi>0?'<text text-anchor="end" x="'+(w-1)+'" y="'+(y(hi)+4)+'">'+fmt(hi,1)+'%</text>':'')+
+    (lo<0?'<text text-anchor="end" x="'+(w-1)+'" y="'+(y(lo)+4)+'">'+fmt(lo,1)+'%</text>':'')+'</svg>'+
     '<div class="pnHover" id="pnHover"></div>';
   function point(i){
    const [d,v]=line[i];

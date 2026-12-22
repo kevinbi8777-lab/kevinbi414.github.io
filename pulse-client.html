@@ -178,7 +178,7 @@ const renderPulse=(()=>{
     '<p class="muted">单独移除三只 ETF 的金额目标后，平均绝对误差为 '+fmt(mae(fit.withoutFunds,[114,69,62]),2)+' 亿元。校准仍使用同期数据，无法确认实际买家和成交。</p>'+
     '<button type="button" data-cut="2026-12-04">查看 12 月 4 日模拟持仓</button></details>';
   for(const el of $('pulseCompare').querySelectorAll('[data-cut]'))el.onclick=()=>{
-   scenario.value='full';selectDate(el.dataset.cut);paint();$('pulseBar').scrollIntoView({block:'center'});
+   scenario.value='full';selectDate(el.dataset.cut);switchTo(true);$('pulseBar').scrollIntoView({block:'center'});
   };
  }
  $('pulseRule').innerHTML='<h4>一分钟放量模拟</h4><p>自 2026 年 10 月 15 日起，25 只 ETF 均按分钟结束时间识别。跳过开盘集合竞价及 09:31。上午和下午分开，用前 30 分钟内至少 5 笔非零成交额的中位数作基准。单分钟成交至少 0.05 亿并超过基准的 1.75 倍时计入候选，间隔不超过 15 分钟的同基金候选合并。</p>'+
@@ -226,7 +226,7 @@ const renderPulse=(()=>{
    selectDate(current===days.at(-1)?'auto':current);
    lastGlobal=current;
   }
-  paint();
+  paint();drawSignals();
  }
  async function read(url,timeout){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),timeout);
@@ -273,11 +273,12 @@ const renderPulse=(()=>{
   if(fast?.date<=last)fast=null;
  }
  async function pullFull(force){
-  if(!active||minuteRun||document.hidden||endSelect.value!=='auto'||!/^https?:$/.test(location.protocol))return;
+  if(minuteRun||document.hidden||!/^https?:$/.test(location.protocol))return;
   const now=asDate(),today=now.slice(0,10),clock=now.slice(11,16),weekday=new Date(now).getUTCDay();
   const query=weekday>0&&weekday<6&&clock>='09:31'&&today>fresh.days.at(-1).date;
   const market=query&&((clock<='11:32')||(clock>='13:01'&&clock<='15:03'));
   if(!force&&Date.now()-minuteLast<(market?55000:query?300000:1800000))return;
+  $('signalRefresh').disabled=true;
   minuteRun=true;minuteLast=Date.now();refresh.disabled=true;refresh.textContent='更新中…';
   try{
    const [history,live]=await Promise.allSettled([
@@ -292,6 +293,7 @@ const renderPulse=(()=>{
     if(!d.marketChecked||d.asOf!=='15:00'||d.priorDate!==fresh.pending?.at(-1)?.priorDate||
      JSON.stringify(d.close)!==JSON.stringify(fresh.pending.at(-1).close)||
      JSON.stringify(d.events)!==JSON.stringify(fresh.pending.at(-1).events))throw Error('close mismatch');
+    if(checkActivity(d,rosterCodes))fresh.pending.at(-1).activity=d.activity;
    }
    if(last<today){
     let d=live.value?.v===2?live.value.day:null;
@@ -310,7 +312,16 @@ const renderPulse=(()=>{
    const delayed=query&&(tip.date<today||(clock>='15:02'?tip.asOf<'15:00':lag>2*60000));
    minuteNotice=failed||delayed?'暂未取得完整新行情，保留最近可用记录。':'北京 '+asDate().slice(11,16)+' 已检查 · 盘中每分钟检查已结束的一分钟行情。';
   }catch{minuteNotice='行情不完整或交易日不连续，保留最近可用记录。'}
-  finally{minuteRun=false;refresh.disabled=running;refresh.textContent=running?'更新中…':'更新估算';paint()}
+  finally{
+   minuteRun=false;refresh.disabled=running;refresh.textContent=running?'更新中…':'更新估算';
+   $('signalRefresh').disabled=false;
+   drawSignals();if(scenario.value==='full'&&endSelect.value==='auto')paint();
+  }
+ }
+ function drawSignals(){
+  const d=minuteBook().days.at(-1);
+  const activity=d.activity||(fresh.lastSignal?.date===d.date?fresh.lastSignal.activity:null);
+  dashboard.signal({...d,activity},minuteNotice);
  }
  async function pull(force=false){
   if(scenario.value==='full')return pullFull(force);
@@ -351,8 +362,15 @@ const renderPulse=(()=>{
  scenario.onchange=()=>{paint();void pull(true)};
  endSelect.onchange=()=>{paint();void pull(true)};
  refresh.onclick=()=>{selectDate('auto');paint();void pull(true)};
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pull()});
- setInterval(()=>void pull(),60000);
+ $('signalRefresh').onclick=()=>void pullFull(true);
+ const poll=()=>{
+  void pullFull(false);
+  if(scenario.value!=='full')void pull();
+ };
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+ setInterval(poll,60000);
+ setTimeout(poll,0);
+ $('reviewData').addEventListener('toggle',()=>{if($('reviewData').open)compare()});
  const hashes={'#pulse-v5':'minute','#pulse-v5-cut':'minute','#pulse':'legacy','#pnPulse':'legacy','#pulse-video':'full','#pulse-track':'full','#pulse-dec4':'full','#pulse-nov26':'full','#pulse-nov27':'full','#pulse-nav':'nav','#pulse-nav-cut':'nav','#pulse-replay':'replay','#pulse-replay-cut':'replay','#pulse-signal':'signal','#pulse-high':'high','#pulse-offer':'offer','#pulse-high-cut':'high','#pulse-signal-cut':'signal'};
  if(hashes[location.hash]){
   setTimeout(()=>{
@@ -362,7 +380,7 @@ const renderPulse=(()=>{
    if(date)selectDate(date);
    switchTo(true);
    const dec4=location.hash==='#pulse-dec4';
-   if(dec4)$('pulseDec4').open=true;
+   if(dec4){$('reviewData').open=true;$('pulseDec4').open=true;}
    (dec4?$('pulseDec4'):$('profit')).scrollIntoView({block:'start'});
   },0);
  }
