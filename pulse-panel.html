@@ -30,7 +30,7 @@
   </div>
   <div class="tbl" id="pulseGrid" tabindex="0" role="region" aria-label="逐只 ETF 模拟持仓及加权成本">
    <table>
-    <thead><tr><th>ETF / 代码</th><th>含息盈亏率</th><th>加权成本<br>元 / 份</th><th>截止价<br>元 / 份</th><th>估算投入<br>亿元</th><th>含息盈亏<br>亿元</th><th>现金分红<br>亿元</th><th>模拟持仓<br>亿份</th><th>脉冲次数</th></tr></thead>
+    <thead><tr><th>ETF / 代码</th><th>含息盈亏率</th><th>加权成本<br>元 / 份</th><th><span id="pulsePriceLabel">截止价</span><br>元 / 份</th><th>估算投入<br>亿元</th><th>含息盈亏<br>亿元</th><th>现金分红<br>亿元</th><th>模拟持仓<br>亿份</th><th>脉冲次数</th></tr></thead>
     <tbody id="pulseBody"></tbody>
    </table>
   </div>
@@ -144,7 +144,9 @@ function drawPulse(book,roster,until,message){
  const {end,cells,cost,pnl,cash,held,rate,count,events}=result;
  const included=new Set(cells.map(c=>c.code));
  const scope=cells.length===1?cells[0].name:new Set(cells.map(c=>c.group)).size===1?cells[0].group:'全部指数';
- const state=end.marketChecked?'收盘已核 · 分红待核':({closed:'已复核日线',provisional:'收盘待复核',intraday:'盘中估算'}[end.status]||'待核对');
+ const basis=book.byNav?(end.byNav?'盘后净值':'场内价暂估'):'';
+ $('pulsePriceLabel').textContent=end.byNav?'单位净值':book.byNav?'场内价':'截止价';
+ const state=(basis?basis+' · ':'')+(end.marketChecked?'收盘已核 · 分红待核':({closed:'已复核日线',provisional:'收盘待复核',intraday:'盘中估算'}[end.status]||'待核对'));
  $('pulseScope').innerHTML=esc(scope)+' <span>'+first+' 至 '+esc(end.date)+' '+esc(end.asOf)+'（北京）</span>'+(end.date<until?' · 尚无更晚记录':'');
  $('pulseState').textContent=state;
  $('pulseSummary').innerHTML='<span class="muted">'+esc(book.label)+' · 含息盈亏率</span><strong class="'+color(rate)+'">'+(held?pct(rate):'未建仓')+'</strong>'+
@@ -238,7 +240,7 @@ function drawPulse(book,roster,until,message){
  const note=book.label+(book.replay?'，至12月21日为同日事后拟合（含信号前成交），此后仅异常段':'')+'，无法确认国家队实际成交';
  const label=end.date+' '+end.asOf;
  $('pulseExport').onclick=()=>exportCsv('持仓成本',[
-  ['起算日','截至北京时间','状态','基金代码','名称','指数','含息盈亏率','加权成本元','截止价元','估算投入元','含息盈亏元','现金分红元','模拟份额','脉冲次数','组合含息盈亏率','本基金数据质量','说明'],
+  ['起算日','截至北京时间','状态','基金代码','名称','指数','含息盈亏率','加权成本元',end.byNav?'单位净值元':book.byNav?'暂估场内价元':'截止价元','估算投入元','含息盈亏元','现金分红元','模拟份额','脉冲次数','组合含息盈亏率','本基金数据质量','说明'],
   ...sorted().map(c=>[first,label,state,c.code,c.name,c.group,c.qty?pct(c.rate):'未建仓',dec(c.avg,6),dec(c.price,4),dec(c.cost),c.qty?dec(c.pnl):'',c.qty?dec(c.cash):'',dec(c.qty,4),c.count,pct(rate),byCode.get(c.code)?.join('，'),note])
  ]);
  $('pulseEventExport').onclick=()=>exportCsv('逐笔脉冲',[

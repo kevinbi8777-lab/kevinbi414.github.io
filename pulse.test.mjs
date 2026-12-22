@@ -144,3 +144,36 @@ test('new pulses use only completed signals, with no future allocation or duplic
  assert.throws(()=>pulseScenario(bad,'replay'),/missing historical/);
  assert.throws(()=>validatePulse(bad,nav));
 });
+
+test('NAV valuation keeps signal times and reproduces the dated historical checkpoints',()=>{
+ const book={...seed,marks:nav.rows.filter(r=>r[0]>=seed.days[0].date&&r[0]<='2026-12-21'),netFit:file('./pulse-nav-fit.json')};
+ const fit=pulseScenario(book,'nav'),prev=pulseScenario(book,'replay');
+ const value=(b,d='2026-12-21')=>pulseResult(b,codes.map(c=>[c]),d);
+ const ids=b=>value(b).events.map(e=>[e.code,e.date,e.from,e.time,e.bars]);
+ assert.deepEqual(ids(fit),ids(prev));
+ assert.deepEqual(book.days,file('./pulse-seed.json').days);
+ assert.equal(value(fit).count,203);
+ assert.equal((value(fit).cost/1e8).toFixed(2),'6208.60');
+ assert.equal(value(fit).rate.toFixed(4),'0.7527');
+ const a=value(fit,'2026-11-26'),b=value(fit,'2026-11-27');
+ assert.equal((a.pnl/1e8).toFixed(2),'-170.98');
+ assert.equal(((b.pnl-a.pnl)/1e8).toFixed(2),'260.42');
+ const day=value(fit,'2026-12-04');
+ assert.equal((day.cost/1e8).toFixed(2),'5462.93');
+ const amount=code=>day.end.events.reduce((y,e)=>y+(!code||e.code===code?e.cost/1e8:0),0);
+ assert.equal(amount().toFixed(2),'304.51');
+ assert.deepEqual(['510300','510310','588080'].map(c=>amount(c).toFixed(2)),['114.06','69.04','62.03']);
+ assert.deepEqual(book.netFit.windows.map(x=>x.toFixed(2)),['46.97','48.62','188.62']);
+ assert.throws(()=>pulseScenario({...book,marks:book.marks.slice(1)},'nav'),/missing daily NAV/);
+ assert.throws(()=>pulseScenario({...book,netFit:null},'nav'),/missing NAV fit/);
+ const rows=normal.slice();rows[5]=bar(slots[5],800000000);
+ const quote=makeDay(date,{...all,[codes[0]]:rows},slots[6]);
+ const live={...book,days:book.days.concat(quote)};
+ const now=pulseScenario(live,'nav').days.at(-1);
+ assert(now.events.length>0);
+ assert.deepEqual(now.events,pulseScenario(live,'signal').days.at(-1).events);
+ assert(!now.byNav);assert.deepEqual(now.close,quote.close);
+ const closed={...live,days:book.days.concat({...quote,status:'closed'}),marks:book.marks.concat([[date,...codes.map(()=>19999)]])};
+ const end=pulseScenario(closed,'nav').days.at(-1);
+ assert(end.byNav);assert.equal(end.close[0],1.9999);assert.deepEqual(end.events,now.events);
+});

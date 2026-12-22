@@ -25,6 +25,17 @@
   <p>本表采用公开清算数据，跟随上方的指数和基金筛选。表内可独立回看历史截止日，个人 CSV 只影响原看板。<span id="flowLarge"></span> 原短期图表仍对份额变化超过 35% 的记录标记待核，本表按公告份额计算并单独标记。遇到疑似拆分或缺失交易日时保留最近完整累计。</p>
   <p>历史份额来自<a href="https://www.sse.com.cn/market/funddata/volumn/etfvolumn/" target="_blank" rel="noopener">上交所</a>和<a href="https://github.com/wj624/national-team-etf-flow/blob/main/_etf_shares_cache.json" target="_blank" rel="noopener">深交所数据公开存档</a>，后续随沪深清算快照更新。单位净值采用<a href="https://fundf10.eastmoney.com/jjjz_510300.html" target="_blank" rel="noopener">天天基金历史净值</a>。</p>
  </details>
+ <details class="muted" id="flowVideoCheck">
+  <summary>盘后净申赎对照 · 视频前八只<span id="flowVideoScore"></span></summary>
+  <p id="flowVideoScope"></p>
+  <div class="tbl" tabindex="0" role="region" aria-label="视频前八只 ETF 盘后净申赎对照，单位亿元" hidden>
+   <table>
+    <thead><tr><th scope="col">基金 / 代码</th><th scope="col">分享版</th><th scope="col">视频</th><th scope="col">取整核对</th></tr></thead>
+    <tbody id="flowVideoRows"></tbody>
+   </table>
+  </div>
+  <p>逐只用每日份额变化乘以当日单位净值，区间加总后四舍五入到整数亿元。两边基金范围不同，仅核对视频前八只。净申赎涵盖所有投资者，无法据此确定汇金的交易金额。</p>
+ </details>
 </section>
 <style>
 #july{font-variant-numeric:tabular-nums;scroll-margin:12px}
@@ -54,9 +65,14 @@
 #flowGrid small{display:inline;margin-left:6px;font-size:12px;font-weight:400}
 #flowGrid tbody tr:hover td{background:#f1f7fb}
 #flowGrid td:last-child{font-size:13px;color:#735219}
-#flowExplain summary{color:#254d6c}
-#flowExplain p{max-width:90ch}
+#flowExplain summary,#flowVideoCheck summary{color:#254d6c}
+#flowExplain p,#flowVideoCheck p{max-width:90ch}
+#flowVideoCheck{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+#flowVideoCheck th,#flowVideoCheck td{padding:6px 9px;font-size:14px}
+#flowVideoCheck small{font-size:12px}
 @media(max-width:740px){
+ #flowVideoCheck th,#flowVideoCheck td{font-size:13px;padding:6px 4px}
+ #flowVideoCheck td:first-child{white-space:normal;max-width:110px}
  #flowTotals{grid-template-columns:1fr 1fr;padding:10px 0;margin-top:9px}
  #flowTotals>div:first-child{grid-column:1/-1;padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid var(--line)}
  #flowTotals>div{padding:0 11px}
@@ -100,6 +116,27 @@ const renderFlow=(()=>{
  const table=$('flowGrid'),selector=$('flowFund'),date=$('flowEnd');
  const dates=entries.map(x=>x[0]).reverse();
  date.innerHTML=dates.map(d=>option(d,d)).join('');
+ function compareVideo(){
+  const video=[['510300',1355],['159915',846],['510310',780],['510330',643],['512100',628],['159919',627],['510500',592],['510050',528]];
+  const period=entries.filter(([d])=>d>='2026-10-15'&&d<='2026-11-27');
+  const note=$('flowVideoScope'),body=$('flowVideoRows');
+  if(period.length!==32||video.some(([code])=>!col(code))){
+   note.textContent='对照期账本不完整，暂缓核对。';
+   return;
+  }
+  const sums=book.codes.map((_,i)=>period.reduce((sum,row)=>sum+row[i+1],0));
+  const total=sums.reduce((a,b)=>a+b,0);
+  let matches=0;
+  body.innerHTML=video.map(([code,target])=>{
+   const value=sums[col(code)-1],match=Math.round(cash(value))===target;
+   if(match)matches++;
+   const name=funds.find(f=>f[0]===code)?.[1]||'';
+   return '<tr><td>'+esc(name)+'<small>'+code+'</small></td><td>'+amount(value)+'</td><td>'+fmt(target,0)+'</td><td>'+(match?'一致':'有差异')+'</td></tr>';
+  }).join('');
+  $('flowVideoScore').textContent=' · '+matches+'/'+video.length+' 取整一致';
+  note.textContent='固定对照 2026 年 10 月 15 日至 11 月 27 日的 32 个交易日，不随筛选变化。分享版 '+book.codes.length+' 只合计 '+amount(total)+' 亿元，视频 35 只合计 7,378 亿元。';
+  body.closest('.tbl').hidden=false;
+ }
  function draw(){
   const active=scope.filter(f=>!selected||f[0]===selected);
   const cells=active.map(([code,name,index])=>({code,name,index,col:col(code),...totals()}));
@@ -169,6 +206,7 @@ const renderFlow=(()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),5000);
  };
  return function(){
+  if(!$('flowVideoScope').textContent&&funds.length)compareVideo();
   const key=$('group').value+'|'+$('fund').value;
   if(selectionKey!==key){
    scope=relevant();

@@ -76,7 +76,15 @@ export async function addPulse(profit,prior,site,current){
  const old=await previous(prior,site,nav);
  let archive=old,latest=null;
  try{archive=await extendPulse(old,nav)}catch{console.warn('ETF pulse: no new verified close')}
- const raw=JSON.stringify(archive);
+ // Refresh the parallel valuation series without rewriting any price or trigger.
+ const netFit=JSON.parse(await src('pulse-nav-fit.json'));
+ assert.equal(Object.keys(netFit.entries).length,203);
+ assert(netFit.windows.length===3&&netFit.windows.every(positive));
+ const marks=nav.rows.filter(r=>r[0]>=seed.days[0].date&&r[0]<=last(archive));
+ const marked={...archive,netFit,marks};
+ assert.equal(marks.length,archive.days.length);
+ pulseScenario(marked,'nav');
+ const raw=JSON.stringify(marked);
  assert(!prior?.pulseThrough||last(archive)>=prior.pulseThrough,'Pulse archive regression');
  current.pulseSchema=3;
  current.pulseHash=digest(raw);
