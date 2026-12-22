@@ -6,6 +6,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {withFlow} from './flows.mjs';
+import {addProfit} from './profit.mjs';
 import {alignRadar} from './radar-windows.mjs';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
 const run=promisify(execFile);
@@ -154,7 +155,8 @@ async function build(){
   r.notice=['本次重新取数未完成，保留最近通过校验的行情。',...(r.notice||[])];
  }
  const flow=await withFlow(etf,e,r,prior,site,current);
- const pages={'index.html':projectPaths(home),'etf/index.html':projectPaths(makeEtf(flow.html,e)),'etf/flows.json':flow.raw,'radar/index.html':projectPaths(makeRadar(radar,app,r,notices)),'release.json':JSON.stringify(current),'robots.txt':'User-agent: *\nDisallow: /\n'};
+ const profit=await addProfit(flow,e,prior,site,current);
+ const pages={'index.html':projectPaths(home),'etf/index.html':projectPaths(makeEtf(profit.html,e)),'etf/flows.json':flow.raw,'etf/nav.json':profit.raw,'radar/index.html':projectPaths(makeRadar(radar,app,r,notices)),'release.json':JSON.stringify(current),'robots.txt':'User-agent: *\nDisallow: /\n'};
  pages['check/index.html']=await readFile(new URL('./check.html',import.meta.url),'utf8');
  for(const section of ['etf','radar']){
   const key=section+'/index.html';
