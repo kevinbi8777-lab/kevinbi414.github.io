@@ -1,0 +1,68 @@
+import {codes} from './pulse-core.mjs';
+
+// Fixed after fitting the 2026-10-15 .. 12-21 recording. No quota, per-fund
+// exceptions, future minutes or daily normalisation when a new day arrives.
+export const threshold=14.64536;
+export const clock=Array.from({length:240},(_,i)=>{
+ const n=i<120?571+i:661+i;
+ return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+});
+function check(ok){if(!ok)throw Error('invalid one-minute sample')}
+function midpoint(values){
+ const sorted=values.filter(v=>v>0).sort((a,b)=>a-b);
+ const n=sorted.length;
+ return n<5?Infinity:(sorted[(n-1)>>1]+sorted[n>>1])/2;
+}
+// Input arrays start at 09:31. Exclude the first bar and independent
+// opening auction from both the baseline and the event universe.
+export function identify(values,highs,volumes){
+ const n=values[0].length;
+ check(n>0&&n<=240&&values.length===codes.length);
+ const total=Array(n).fill(0),events=[];
+ for(const a of values){
+  check(a.length===n);
+  for(let i=1;i<n;i++){check(Number.isFinite(a[i])&&a[i]>=0);total[i]+=a[i]}
+ }
+ for(const [j,code] of codes.entries()){
+  const a=values[j];
+  let last=-1,ev=null;
+  function flush(){
+   if(ev&&ev.score>threshold)events.push(ev);
+   ev=null;
+  }
+  for(let i=1;i<n;i++){
+   if(i===120||i-last>15)flush();
+   if(a[i]<.05)continue;
+   const ref=midpoint(a.slice(Math.max(i<120?1:120,i-30),i));
+   if(!(a[i]>1.75*ref))continue;
+   const h=highs[j][i],v=volumes[j][i];
+   check(h>0&&Number.isFinite(h)&&Number.isSafeInteger(v)&&v>0);
+   if(!ev)ev={code,from:clock[i],time:clock[i],bars:0,peak:0,score:0,cost:0,qty:0};
+   last=i;ev.time=clock[i];ev.bars++;ev.peak=Math.max(ev.peak,a[i]/ref);
+   ev.score+=(a[i]-ref)/(1+ref/.1)*(1+4*Math.min(1,total[i]/15));
+   const cap=Math.min(a[i]*1e8,h*v);
+   const spend=Math.min(.98*cap,Math.max(.10*cap,(a[i]-ref)*1e8));
+   ev.cost+=spend;ev.qty+=spend/h;
+  }
+  flush();
+ }
+ return events.sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code));
+}
+export function minuteDay(date,tape,asOf){
+ const n=clock.indexOf(asOf)+1;
+ check(n>0);
+ const amounts=[],highs=[],volumes=[],close=[];
+ for(const c of codes){
+  const rows=tape[c];
+  check(rows?.length===n+1&&rows[0][0]===date+' 09:30');
+  const a=[],h=[],v=[];
+  for(let i=0;i<n;i++){
+   const [stamp,,high,low,price,shares,amount]=rows[i+1];
+   check(stamp===date+' '+clock[i]&&Number.isFinite(price)&&high>=price&&price>=low&&low>0&&
+     Number.isSafeInteger(shares)&&shares>=0&&Number.isFinite(amount)&&amount>=0&&(amount===0)===(shares===0));
+   a.push(amount/1e8);h.push(high);v.push(shares);
+  }
+  amounts.push(a);highs.push(h);volumes.push(v);close.push(rows[n][4]);
+ }
+ return {date,asOf,events:identify(amounts,highs,volumes),close,misses:[],warnings:[],recovered:[]};
+}

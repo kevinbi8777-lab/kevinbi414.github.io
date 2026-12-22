@@ -1,7 +1,8 @@
 <div class="sect" id="pulseBar">
  <label for="pulseModel">估算口径 <select id="pulseModel">
+  <option value="full">一分钟放量模拟</option>
   <option value="legacy">原版 · 滚动基准</option>
-  <option value="minute">视频回溯 · 分钟校准</option>
+  <option value="minute">上版 · 五分钟信号与分时校准</option>
   <option value="nav">上版回溯 · 五分钟净值</option>
   <option value="replay">早期回溯 · 场内价</option>
   <option value="signal">信号估算 · 仅异常段</option>
@@ -61,15 +62,17 @@
 </style>
 <!-- PULSE CLIENT -->
 const renderPulse=(()=>{
+ let fresh=/*FULL*/,fast=/*FAST*/;
+ const minuteApi="https://kevin-etf-pulse.vercel.app/api/minute";
  let archive=/*CLOSED*/,quote=/*CURRENT*/;
  const api='https://kevin-etf-pulse.vercel.app/api/pulse',rosterCodes=archive.codes;
  const tab=$('pnPulseMode'),fixed=$('pnFixedMode'),endSelect=$('pulseEnd'),refresh=$('pulseUpdate');
  const scenario=$('pulseModel');
- const model=pulseScenario;
+ const model=(b,choice)=>choice==='full'?{...b,label:'一分钟放量模拟',replay:true,byNav:true,full:true}:pulseScenario(b,choice);
  let active=false,running=false,notice='',lastGlobal='',lastPull=0;
  const asDate=()=>new Date(Date.now()+28800000).toISOString();
  const latest=()=>archive.days.at(-1).date;
- const book=()=>quote&&quote.priorDate===latest()?{...archive,days:archive.days.concat(quote)}:archive;
+ const book=()=>scenario.value==='full'?minuteBook():quote&&quote.priorDate===latest()?{...archive,days:archive.days.concat(quote)}:archive;
  const isDay=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
  function verify(day){
   const time=t=>typeof t==='string'&&/^(09|10|11|13|14|15):[0-5][05]$/.test(t)&&((t>='09:35'&&t<='11:30')||(t>='13:05'&&t<='15:00'));
@@ -115,11 +118,11 @@ const renderPulse=(()=>{
   const groups=[['沪深300',52.3,-.70],['中证500',10.7,4.26],['中证1000',8.3,3.70],['科创50',11,2.27],['上证50',9.6,.30],['创业板',5.6,2.09]];
   const cut='2026-12-21';
   function fixed(choice){
-   const b=model(archive,choice);
+   const b=model(choice==='full'?fresh:archive,choice);
    const r=pulseResult(b,all,cut),early=pulseResult(b,all,'2026-11-26'),next=pulseResult(b,all,'2026-11-27');
    return {r,b,values:[r.count,r.cost/1e8,r.rate,r.pnl/1e8,early.pnl/1e8,early.rate,(next.pnl-early.pnl)/1e8]};
   }
-  const old=fixed('nav'),v=fixed('minute'),signal=fixed('signal'),fit=archive.minuteFit;
+  const old=fixed('minute'),v=fixed('full'),signal=fixed('signal'),fit=fresh.stats;
   const rows=[['脉冲次数',203,'次',0],['估算投入',6208.6,'亿元',2],['含息收益率',.75,'%',4],['含息盈亏',47,'亿元',2],['11 月 26 日累计盈亏',-171,'亿元',2],['11 月 26 日收益率',-3.61,'%',2],['11 月 27 日单日变化',260,'亿元',2]];
   const result=rows.map(([label,video,unit,n],i)=>'<tr><td>'+label+'</td><td>'+fmt(video,unit==='%'?2:n)+unit+'</td>'+
     [v,old,signal].map(m=>'<td>'+fmt(m.values[i],n)+unit+'</td>').join('')+'</tr>').join('');
@@ -152,57 +155,61 @@ const renderPulse=(()=>{
   const chinext=all.filter(x=>x[2]==='创业板');
   const ch=pulseResult(v.b,chinext,cut),chDay=ch.events.filter(e=>e.date===dec);
   $('pulseCompare').innerHTML='<details id="pulseDec21"><summary>视频对照 · 12 月 21 日　视频 +0.75%　新版 +'+fmt(v.r.rate,4)+'%</summary>'+
-    '<p class="muted">固定对照 2026 年 10 月 15 日至 12 月 21 日全部 25 只 ETF。点下方日期可查看回溯持仓。金额单位为亿元。新版和上版均按盘后净值计价。</p>'+
+    '<p class="muted">固定对照 2026 年 10 月 15 日至 12 月 21 日全部 25 只 ETF。点下方日期可查看回溯持仓。金额单位为亿元。新版按一分钟识别，上版按五分钟识别，均按盘后净值计价。仅异常段为早期五分钟场内价模型。</p>'+
     '<div class="dayChecks">'+card('2026-11-26','11 月 26 日 · 累计盈亏',4)+card('2026-11-27','11 月 27 日 · 单日变化',6)+'</div>'+
     '<p class="muted">27 日反弹额比视频多 '+fmt(v.values[6]-260,2)+' 亿元，当日净值累计盈亏 '+signed(v.values[4]+v.values[6])+' 亿元。</p>'+
     '<div class="tbl figures"><table><thead><tr><th>项目</th><th>视频约值</th><th>新版</th><th>上版</th><th>仅异常段</th></tr></thead><tbody>'+result+'</tbody></table></div>'+
-    '<p class="muted">视频显示约 47 亿及 +0.75%。按 6,208.60 亿投入及四舍五入，两者同时成立的盈利区间为 46.50 亿至不足 46.87493 亿。模型在区间上沿附近拟合，移除期末盈利约束后为 '+fmt(fit.withoutProfit,2)+' 亿。</p>'+
+    '<p class="muted">视频显示约 47 亿及 +0.75%。按 6,208.60 亿投入及四舍五入，两者同时成立的盈利区间为 46.50 亿至不足 46.87493 亿。新版和上版的拟合结果都在这个区间内。</p>'+
     '<h4>六组指数 · 投入占比与含息收益率</h4><div class="tbl wide"><table><thead><tr><th>指数</th><th>视频占比</th><th>回溯占比</th><th>上版占比</th><th>视频收益</th><th>回溯收益</th><th>上版收益</th></tr></thead><tbody>'+groupRows+'</tbody></table></div>'+
     '<div class="tbl compact"><table><thead><tr><th>指数</th><th>视频</th><th>回溯</th><th>上版</th></tr></thead><tbody>'+compact+'</tbody></table></div>'+
-    '<p class="muted">六组平均绝对误差（百分点）<br>投入占比 '+fmt(totals[0],3)+' → '+fmt(totals[1],3)+'　含息收益 '+fmt(totals[2],3)+' → '+fmt(totals[3],3)+'</p>'+
-    '<p class="muted">创业板模拟投入 '+fmt(ch.cost/1e8,2)+' 亿元。去掉该组占比与收益目标再算，占比为 '+fmt(fit.withoutChinext[0],2)+'%，收益为 +'+fmt(fit.withoutChinext[1],2)+'%。结果依赖视频读数。</p>'+
-    '<p class="muted">视频六组投入占比合计 97.5%。沿用 203 次信号和成交上限，其余组最多承接约 1.55%，各组无法全部对齐。按全部九组成本作分母，'+fmt(outside,2)+'% 的投入来自同基金当日信号外的时段。</p>'+
-    '<p class="muted">部分分组偏差扩大。中证 500 和中证 1000 合计盈利约 '+fmt(combined(v),2)+' 亿，上版约 '+fmt(combined(old),2)+' 亿，视频约 47.40 亿。</p>'+
-    '<p class="muted">另 43 个交易日对照视频盈亏图线，平均绝对误差从 4.22 降至 4.19 亿元。图线按像素估读，模型用上版曲线限制调整幅度，也用这段历史选择参数，不能据此推断未来精度。</p></details>'+
+    '<p class="muted">六组平均绝对误差（百分点）<br>投入占比 '+fmt(totals[0],3)+' → '+fmt(totals[1],3)+'　含息收益 '+fmt(totals[2],3)+' → '+fmt(totals[3],5)+'</p>'+
+    '<p class="muted">创业板模拟投入 '+fmt(ch.cost/1e8,2)+' 亿元。移除六组占比、收益及分组盈利合计目标后，占比为 '+fmt(fit.groupShare,2)+'%，收益为 '+fmt(fit.groupRate,2)+'%。结果依赖视频读数。</p>'+
+    '<p class="muted">视频六组投入占比合计 97.5%。新旧两版的脉冲总数相同，所涉基金和日期有变化。按全部九组成本作分母，'+fmt(outside,2)+'% 的投入来自同基金当日信号外的时段。</p>'+
+    '<p class="muted">中证 500 和中证 1000 合计盈利约 '+fmt(combined(v),2)+' 亿，上版约 '+fmt(combined(old),2)+' 亿，视频约 47.40 亿。</p>'+
+    '<p class="muted">另 43 个交易日对照视频盈亏图线，平均绝对误差从 4.19 降至 4.17 亿元。图线按像素估读，模型用上版曲线限制调整幅度，也用这段历史选择参数，不能据此推断未来精度。</p></details>'+
     '<details id="pulseDec4"><summary>12 月 4 日 · 三波放量与单只 ETF　当日 '+fmt(spend(v,dec),2)+' 亿元</summary>'+
-    '<p class="muted">固定对照全部 25 只。累计从 10 月 15 日起算，单只金额为 12 月 4 日当天模拟投入。新版按分钟分配这一天的投入，保留原五分钟信号。</p>'+
+    '<p class="muted">固定对照全部 25 只。累计从 10 月 15 日起算，单只金额为 12 月 4 日当天模拟投入。按一分钟识别并分配投入，创业板当日 '+chDay.length+' 次脉冲。</p>'+
+    '<p><strong>14:54 全篮子成交 '+fmt(fit.gross1454,2)+' 亿元</strong>，取整与视频的 36 亿一致。模型在有信号的基金内分配 '+fmt(fit.at1454,2)+' 亿元，上版为 '+fmt(archive.minuteFit.at1454,2)+' 亿元。该分钟已计入第三波，成交额无法证明买方身份。</p>'+
     grid('金额（亿）',items)+
-    '<h4>三波放量 · 一分钟回溯（亿元）</h4><p class="muted">按分钟结束时间，首尾都计入。新版用三波金额拟合。“复算”一列不输入三波各自的金额，保留当天总额、单只金额等条件重新估算。</p>'+
+    '<h4>三波放量 · 一分钟回溯（亿元）</h4><p class="muted">按分钟结束时间，首尾都计入。新版用三波金额与 14:54 约值拟合。“复算”一列移除三波和 14:54 的金额目标，保留当天总额、单只金额等条件重新估算。</p>'+
     '<div class="tbl figures"><table><thead><tr><th>时段</th><th>视频</th><th>拟合</th><th>复算</th></tr></thead><tbody>'+waveRows+'</tbody></table></div>'+
-    '<p class="muted">三波合计 '+fmt(fit.windows.reduce((a,b)=>a+b),2)+' 亿，不输入三波金额时平均绝对误差 '+fmt(mae(fit.withoutWaves,targets),2)+' 亿。若每波去掉首分钟，本版分别为 '+fmtList(fit.excludingFirst)+' 亿。上版用更宽的五分钟区间，分别为 '+fmtList(archive.netFit.windows)+' 亿。</p>'+
-    '<h4>还原不了的两处差异</h4>'+
-    '<p class="muted">14:54 单分钟约 '+fmt(fit.at1454,2)+' 亿，视频约 36 亿。该分钟已计入第三波，未单独设为拟合目标。</p>'+
-    '<p class="muted">视频称创业板当日零脉冲。原规则仍识别到 159915 的 '+chDay.length+' 次脉冲，当日合计分配 '+fmt(chDay.reduce((a,e)=>a+e.cost/1e8,0),2)+' 亿。逐笔表按信号归集同日成交，不能与分钟表逐笔对应。</p>'+
+    '<p class="muted">三波合计 '+fmt(fit.windows.reduce((a,b)=>a+b),2)+' 亿，复算平均绝对误差 '+fmt(mae(fit.withoutWaves,targets),2)+' 亿，上版 '+fmt(mae(archive.minuteFit.withoutWaves,targets),2)+' 亿。上版未用 14:54 金额拟合。</p>'+
     '<h4>截至 12 月 4 日 · 累计投入占比</h4>'+grid('指数',weightRows,'%')+
     '<p class="muted">单独移除三只 ETF 的金额目标后，平均绝对误差为 '+fmt(mae(fit.withoutFunds,[114,69,62]),2)+' 亿元。校准仍使用同期数据，无法确认实际买家和成交。</p>'+
     '<button type="button" data-cut="2026-12-04">查看 12 月 4 日模拟持仓</button></details>';
   for(const el of $('pulseCompare').querySelectorAll('[data-cut]'))el.onclick=()=>{
-   scenario.value='minute';selectDate(el.dataset.cut);paint();$('pulseBar').scrollIntoView({block:'center'});
+   scenario.value='full';selectDate(el.dataset.cut);paint();$('pulseBar').scrollIntoView({block:'center'});
   };
  }
- $('pulseRule').innerHTML='<p>从 2026 年 10 月 15 日起分基金、分上午下午识别。排除 09:35 开盘段，用同半天此前最多 12 个有记录的五分钟段成交额中位数作基准，至少需要 4 段。基准为正且本段超过 3 倍时识别为异常。估算成交额为四价均值乘以成交份额。</p>'+
+ $('pulseRule').innerHTML='<h4>一分钟放量模拟</h4><p>自 2026 年 10 月 15 日起，25 只 ETF 均按分钟结束时间识别。跳过开盘集合竞价及 09:31。上午和下午分开，用前 30 分钟内至少 5 笔非零成交额的中位数作基准。单分钟成交至少 0.05 亿并超过基准的 1.75 倍时计入候选，间隔不超过 15 分钟的同基金候选合并。</p>'+
+  '<p>金额以亿元计。每分钟得分为（成交额 − 基准）÷（1 + 基准 ÷ 0.1）×（1 + 4 × 全篮子成交额 ÷ 15），最后一项括号最高取 5。合计超过 14.64536 分时确认脉冲，并回溯到首个候选分钟。阈值按视频期 203 次校准，后续不设次数和金额目标。</p>'+
+  '<p>截至 12 月 21 日，历史成本用视频总额、分组和分时读数等事后拟合，含同日信号外成交。此后只计入命中分钟，投入按成交额减基准，以成交额和最高价乘成交份额的较小值为限，取其 10% 至 98% 范围，按最高价模拟买入。假设无卖出及费用，分红不再投入。用后续规则回放同一历史区间，投入为 6,211.14 亿元，收益率约 +0.7376%。这段历史参与过调参。</p>'+
+  '<p>历史按 Wind 一分钟数据回放，盘中按东方财富已结束分钟计算，收盘与腾讯日线核对，待单位净值和分红齐备后结算。未通过复核时保留既有结果。行情和发布均可能延迟。</p>'+
+  '<h4>旧版五分钟模式</h4><p>从 2026 年 10 月 15 日起分基金、分上午下午识别。排除 09:35 开盘段，用同半天此前最多 12 个有记录的五分钟段成交额中位数作基准，至少需要 4 段。基准为正且本段超过 3 倍时识别为异常。估算成交额为四价均值乘以成交份额。</p>'+
   '<p>同一只 ETF 相邻异常段间隔不超过 10 分钟就合并。异常段总额达到 10 亿元才确认一次脉冲，可能回溯至该次首段。零成交补段不提供价格，也不进入原始基准样本。</p>'+
   '<p>原版每段重算基准，投入扣除整份基准成交额，按开高低收均价计份额。视频校准把同一次脉冲的基准固定在首次触发前，减少持续放量对阈值的影响。投入取不扣基准和扣全额基准两种情景的中点。高成本按各段最高价计算模拟份额，高收均价按最高价和收盘价的均值计算。买入归属、时点及价格均为假设。</p>'+
   '<p>仅异常段按最高价与收盘价的均值模拟。把基准额除以本段四价均值，再乘以本次异常段序号，得到常态成交量 N（亿份）。从本段成交额中扣除 0.1543 × 基准额 × N²，最低保留两成，模拟份额上限为本段成交份额。系数由视频区间校准，逐段计算不使用之后的行情。</p>'+
   '<p>同日回溯保留原有信号，用视频区间总额、收益、11 月两天的盈亏及六组数据拟合历史成本。按同一 ETF 同日除开盘段外的成交分配给最近信号，按各段最高价计份额，每段分配不超过估算成交额的 98%，异常段至少 20%。历史回溯使用了期后数据，无法作为当时可交易的信号。12 月 21 日之后按仅异常段规则接续。</p>'+
   '<p>净值回溯在以上分配约束下另加入 11 月 20 日及 12 月 4 日的校准数据，优先分配给异常段。已复核日按当日单位净值估值，其余日暂用场内价。净值是本模型的估值假设，视频没有披露完整算法。</p>'+
-  '<p>分钟校准仅对 12 月 4 日当天有脉冲的 5 只 ETF 使用一分钟量价。将每分钟归入相应五分钟段，按该分钟最高价模拟，成交额与份额上限均为 98%。优先分配给多只基金同时放量的时段。不同数据源全天成交份额相符，分段有差异。其余日期和后续交易日仍用五分钟数据。</p>'+
+  '<p>上版分时校准仅对 12 月 4 日当天有脉冲的 5 只 ETF 使用一分钟量价。将每分钟归入相应五分钟段，按该分钟最高价模拟，成交额与份额上限均为 98%。优先分配给多只基金同时放量的时段。不同数据源全天成交份额相符，分段有差异。其余日期和后续交易日仍用五分钟数据。</p>'+
   '<p>其余模式用新浪财经五分钟行情和未复权场内价估值。各模式均假设只买不卖、无交易费用，分红不再投入。盘后按腾讯日线复核，量差超过 1% 标记，超过 3%、收盘价不符、单只单日缺段超过 4 个或缺少净值校验时暂缓确认。分红随原有净值档案更新。行情可能延迟。</p>';
  function paint(){
   if(!active)return;
   const b=book(),until=endSelect.value==='auto'?b.days.at(-1).date:endSelect.value;
   const provisional=b.days.at(-1).status!=='closed'&&until>=b.days.at(-1).date;
   const msg=endSelect.value==='auto'?
-   [notice||'盘中每分钟检查，仅纳入已结束的五分钟段。',provisional?(quote.marketChecked?'收盘价已核，分红待净值更新后复核。':'当日分红和行情待盘后复核。'):''].filter(Boolean).join(' '):'历史回看 · 截止日固定，选择「最新行情」恢复更新。';
+   [scenario.value==='full'?(minuteNotice||'盘中每分钟检查已结束的一分钟行情。'):notice||'盘中每分钟检查，仅纳入已结束的五分钟段。',provisional?(b.days.at(-1).marketChecked?'收盘价已核，分红待净值更新后复核。':'当日分红和行情待盘后复核。'):''].filter(Boolean).join(' '):'历史回看 · 截止日固定，选择「最新行情」恢复更新。';
   const label=scenario.value==='high'?'每个异常段按最高价模拟，代表高成本压力情景。':scenario.value==='offer'?'每个异常段按最高价与收盘价的均值模拟，用来衡量价格假设的影响。':'';
-  if(['minute','nav'].includes(scenario.value)){
+  if(scenario.value==='full'){
+   $('pulseHypothesis').textContent='25 只 ETF 按一分钟识别。至 12 月 21 日为视频事后拟合，含信号外成交。'+(until>'2026-12-21'?'此后只按命中分钟续算。':'')+(provisional?'待净值确认的交易日暂按场内价估值。':'按盘后净值估值，计入现金分红。');
+  }else if(['minute','nav'].includes(scenario.value)){
    $('pulseHypothesis').textContent=(scenario.value==='minute'?'仅 12 月 4 日按分钟分配，信号仍按五分钟识别。':'')+(provisional?'最新一日暂用场内价，待净值复核。':'按盘后单位净值估值，计入现金分红。')+'截至 12 月 21 日为事后拟合，含同日异常段外成交。'+(until>'2026-12-21'?'此后仅用新异常段续算。':'');
   }else if(scenario.value==='replay'){
    $('pulseHypothesis').textContent='10 月 15 日至 12 月 21 日按视频拟合，含异常段外的同日成交。'+(until>'2026-12-21'?'此后仅用新异常段续算，尚无视频对照。':'历史结果含事后信息。');
   }else if(scenario.value==='signal'){
    $('pulseHypothesis').textContent='只用已完成的异常段，按最高价与收盘价的均值估算。参数来自视频期校准，逐段不引用未来行情。';
   }else{
-    $('pulseHypothesis').textContent=label?label+'投入按估算成交额减半份常态成交额计算。视频未披露实际买价，校准结果不代表账户收益。':'沿用滚动基准，按开高低收四价均值模拟。切换到「视频回溯 · 分钟校准」可查看校准结果。';
+    $('pulseHypothesis').textContent=label?label+'投入按估算成交额减半份常态成交额计算。视频未披露实际买价，校准结果不代表账户收益。':'沿用滚动基准，按开高低收四价均值模拟。切换到「一分钟放量模拟」可查看校准结果。';
   }
   drawPulse(model(b,scenario.value),relevant(),until,msg);
   compare();
@@ -229,7 +236,84 @@ const renderPulse=(()=>{
    return await r.json();
   }finally{clearTimeout(timer)}
  }
+ let minuteRun=false,minuteLast=0,minuteNotice='';
+ const lastMinute=()=>fresh.pending?.at(-1)?.date||fresh.days.at(-1).date;
+ const minuteBook=()=>{
+  const days=fresh.days.concat(fresh.pending||[]);
+  if(fast?.priorDate===lastMinute())days.push(fast);
+  return {...fresh,days};
+ };
+ function checkFull(d,previous,today,closed){
+  const time=t=>typeof t==='string'&&/^\d{2}:[0-5]\d$/.test(t)&&((t>='09:31'&&t<='11:30')||(t>='13:01'&&t<='15:00'));
+  const pos=n=>Number.isFinite(n)&&n>0;
+  if(!d||!isDay(d.date)||d.date<=previous||d.date>today||!time(d.asOf)||d.close?.length!==25||!d.close.every(pos)||
+     ![d.recovered,d.misses,d.warnings].every(a=>Array.isArray(a)&&!a.length))throw Error('incomplete minute data');
+  if(closed?(!d.byNav||d.status!=='closed'||d.asOf!=='15:00'):
+   (d.byNav||d.priorDate!==previous||(d.asOf==='15:00'?(!d.marketChecked||d.status!=='provisional'):(d.marketChecked||d.status!=='intraday'))))throw Error('bad status');
+  if(!d.events.every(e=>rosterCodes.includes(e.code)&&time(e.from)&&time(e.time)&&e.from<=e.time&&e.time<=d.asOf&&
+    pos(e.cost)&&pos(e.qty)&&Number.isInteger(e.bars)&&e.bars>0&&pos(e.peak)&&!e.retrospective&&e.outside===undefined)||
+    new Set(d.events.map(e=>e.code+e.time)).size!==d.events.length)throw Error('bad minute event');
+ }
+ function mergeFull(b,today){
+  const n=fresh.days.length;
+  if(b.days.length<n)throw Error('older history');
+  if(JSON.stringify(b.codes)!==JSON.stringify(fresh.codes)||JSON.stringify(b.stats)!==JSON.stringify(fresh.stats)||
+   JSON.stringify(b.days.slice(0,n))!==JSON.stringify(fresh.days)||
+   JSON.stringify(b.dividends.filter(([d])=>d<=fresh.days.at(-1).date))!==JSON.stringify(fresh.dividends)||
+   !b.dividends.every(([d,c,v])=>isDay(d)&&d<=b.days.at(-1).date&&rosterCodes.includes(c)&&Number.isSafeInteger(v)&&v>0))throw Error('inconsistent archive');
+  for(let i=n;i<b.days.length;i++)checkFull(b.days[i],b.days[i-1].date,today,true);
+  let last=b.days.at(-1).date;
+  for(const d of b.pending||[]){
+   checkFull(d,last,today,false);
+   if(!d.marketChecked)throw Error('unconfirmed prior session');
+   last=d.date;
+  }
+  if(last<lastMinute())throw Error('older close');
+  fresh=b;
+  if(fast?.date<=last)fast=null;
+ }
+ async function pullFull(force){
+  if(!active||minuteRun||document.hidden||endSelect.value!=='auto'||!/^https?:$/.test(location.protocol))return;
+  const now=asDate(),today=now.slice(0,10),clock=now.slice(11,16),weekday=new Date(now).getUTCDay();
+  const query=weekday>0&&weekday<6&&clock>='09:31'&&today>fresh.days.at(-1).date;
+  const market=query&&((clock<='11:32')||(clock>='13:01'&&clock<='15:03'));
+  if(!force&&Date.now()-minuteLast<(market?55000:query?300000:1800000))return;
+  minuteRun=true;minuteLast=Date.now();refresh.disabled=true;refresh.textContent='更新中…';
+  try{
+   const [history,live]=await Promise.allSettled([
+    read('./minute.json?v='+Date.now(),12000),query?read(minuteApi,43000):Promise.resolve(null)
+   ]);
+   let failed=history.status!=='fulfilled';
+   if(!failed)mergeFull(history.value,today);
+   failed=failed||live.status==='rejected';
+   const last=lastMinute();
+   if(fresh.pending?.at(-1)?.date===today&&live.value?.day?.date===today){
+    const d=live.value.day;
+    if(!d.marketChecked||d.asOf!=='15:00'||d.priorDate!==fresh.pending?.at(-1)?.priorDate||
+     JSON.stringify(d.close)!==JSON.stringify(fresh.pending.at(-1).close)||
+     JSON.stringify(d.events)!==JSON.stringify(fresh.pending.at(-1).events))throw Error('close mismatch');
+   }
+   if(last<today){
+    let d=live.value?.v===2?live.value.day:null;
+    if(!d){
+     failed=failed||live.status==='rejected';
+     d=await read('./minute-live.json?v='+Date.now(),10000);
+    }
+    if(d&&d.date>last){
+     checkFull(d,last,today,false);
+     if(!fast||d.date+d.asOf>=fast.date+fast.asOf)fast=d;
+    }
+   }
+   const tip=minuteBook().days.at(-1);
+   const due=clock>'15:00'?'15:00':clock>'11:30'&&clock<'13:01'?'11:30':clock;
+   const lag=Date.parse(today+'T'+due+':00Z')-Date.parse(today+'T'+tip.asOf+':00Z');
+   const delayed=query&&(tip.date<today||(clock>='15:02'?tip.asOf<'15:00':lag>2*60000));
+   minuteNotice=failed||delayed?'暂未取得完整新行情，保留最近可用记录。':'北京 '+asDate().slice(11,16)+' 已检查 · 盘中每分钟检查已结束的一分钟行情。';
+  }catch{minuteNotice='行情不完整或交易日不连续，保留最近可用记录。'}
+  finally{minuteRun=false;refresh.disabled=running;refresh.textContent=running?'更新中…':'更新估算';paint()}
+ }
  async function pull(force=false){
+  if(scenario.value==='full')return pullFull(force);
   if(!active||running||document.hidden||endSelect.value!=='auto'||!/^https?:$/.test(location.protocol))return;
   const now=asDate(),today=now.slice(0,10),clock=now.slice(11,16),weekday=new Date(now).getUTCDay();
   const market=weekday>0&&weekday<6&&((clock>='09:35'&&clock<='11:36')||(clock>='13:05'&&clock<='15:06'));
@@ -255,7 +339,7 @@ const renderPulse=(()=>{
    const delayed=(market||pending)&&(tip.date<today||(pending?tip.asOf<'15:00':lag>7*60000));
    notice=failed||delayed?'部分行情暂未更新，保留最近可用记录。':('北京 '+asDate().slice(11,16)+' 已检查 · 盘中每分钟检查已完成的五分钟段。');
   }catch{notice='记录缺失或交易日不连续，保留最近可用记录。'}
-  finally{running=false;refresh.disabled=false;refresh.textContent='更新估算';paint()}
+  finally{running=false;refresh.disabled=minuteRun;refresh.textContent=minuteRun?'更新中…':'更新估算';paint()}
  }
  function switchTo(v){
   active=v;
@@ -264,12 +348,12 @@ const renderPulse=(()=>{
   if(v){render();void pull(true)}else renderProfit();
  }
  tab.onclick=()=>switchTo(true);fixed.onclick=()=>switchTo(false);
- scenario.onchange=paint;
+ scenario.onchange=()=>{paint();void pull(true)};
  endSelect.onchange=()=>{paint();void pull(true)};
  refresh.onclick=()=>{selectDate('auto');paint();void pull(true)};
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pull()});
  setInterval(()=>void pull(),60000);
- const hashes={'#pulse':'legacy','#pnPulse':'legacy','#pulse-video':'minute','#pulse-track':'minute','#pulse-dec4':'minute','#pulse-nov26':'minute','#pulse-nov27':'minute','#pulse-nav':'nav','#pulse-nav-cut':'nav','#pulse-replay':'replay','#pulse-replay-cut':'replay','#pulse-signal':'signal','#pulse-high':'high','#pulse-offer':'offer','#pulse-high-cut':'high','#pulse-signal-cut':'signal'};
+ const hashes={'#pulse-v5':'minute','#pulse-v5-cut':'minute','#pulse':'legacy','#pnPulse':'legacy','#pulse-video':'full','#pulse-track':'full','#pulse-dec4':'full','#pulse-nov26':'full','#pulse-nov27':'full','#pulse-nav':'nav','#pulse-nav-cut':'nav','#pulse-replay':'replay','#pulse-replay-cut':'replay','#pulse-signal':'signal','#pulse-high':'high','#pulse-offer':'offer','#pulse-high-cut':'high','#pulse-signal-cut':'signal'};
  if(hashes[location.hash]){
   setTimeout(()=>{
    scenario.value=hashes[location.hash];

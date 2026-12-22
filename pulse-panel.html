@@ -217,6 +217,7 @@ function drawPulse(book,roster,until,message){
  // The feed labels each bar with the time it closes.
  function startTime(e){
   const [hour,minute]=e.from.split(':').map(Number);
+  if(book.full)return e.from;
   const t=hour*60+minute-5;
   return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
  }
@@ -226,7 +227,7 @@ function drawPulse(book,roster,until,message){
  $('pulseEventBody').innerHTML=trades.map(e=>'<tr>'+nameCell(e)+'<td>'+esc(e.date)+'</td><td>'+slot(e)+'</td>'+
   '<td>'+price(e.buy)+'</td><td>'+price(e.avg)+'</td><td>'+yi(e.cost)+'</td><td>'+yi(e.qty)+'</td>'+
   '<td>'+(Number.isFinite(e.peak)?fmt(e.peak)+'×':'—')+'</td><td>'+fmt(e.bars,0)+'</td></tr>').join('');
- $('pulseEventNote').textContent=book.replay?'时段只标记触发信号。视频期投入按同一 ETF 当日成交就近分配，包含信号段外成交。均价按信号顺序累计，明细可导出。':trades.length?'按时间倒序显示。本笔后均价按单只 ETF 从起算日累计计算，点击名称可筛选该基金。':'所选范围内没有记录到满足条件的脉冲。';
+ $('pulseEventNote').textContent=book.full?'起止时间为首末命中分钟的结束时间。视频期按同日最近脉冲归集模拟投入，含信号外成交。后续只计入命中的分钟。':book.replay?'时段只标记触发信号。视频期投入按同一 ETF 当日成交就近分配，包含信号段外成交。均价按信号顺序累计，明细可导出。':trades.length?'按时间倒序显示。本笔后均价按单只 ETF 从起算日累计计算，点击名称可筛选该基金。':'所选范围内没有记录到满足条件的脉冲。';
  sorter.onchange=()=>{rows();$('pulseGrid').scrollTop=0};
  rows();
  function exportCsv(kind,lines){

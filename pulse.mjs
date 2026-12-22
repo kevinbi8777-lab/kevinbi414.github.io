@@ -1,3 +1,4 @@
+import {addFull} from './minute-archive.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {digest} from './flows.mjs';
@@ -73,6 +74,7 @@ async function previous(prior,site,nav){
 }
 export async function addPulse(profit,prior,site,current){
  const nav=JSON.parse(profit.raw);
+ const full=await addFull(nav,prior,site,current);
  const old=await previous(prior,site,nav);
  let archive=old,latest=null;
  try{archive=await extendPulse(old,nav)}catch{console.warn('ETF pulse: no new verified close')}
@@ -109,9 +111,9 @@ export async function addPulse(profit,prior,site,current){
  const [body,draw]=panel.split('<!-- PULSE SCRIPT -->'),[navBar,js]=client.split('<!-- PULSE CLIENT -->');
  const marker='<!-- PULSE VIEW -->',hook='renderFlow();renderProfit();';
  assert(profit.html.includes(marker)&&profit.html.includes(hook)&&js&&draw);
- const inject=[pulseResult.toString(),pulseScenario.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest))].join('\n');
+ const inject=[pulseResult.toString(),pulseScenario.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest)).replace('/*FULL*/',()=>full.raw).replace('/*FAST*/',()=>full.current)].join('\n');
  const html=profit.html.replace(marker,()=>navBar+body)
   .replace('const renderProfit=(()=>{',()=>inject+'\nconst renderProfit=(()=>{')
   .replace(hook,hook+'renderPulse();');
- return {raw,html,current:JSON.stringify(latest)};
+ return {raw,html,current:JSON.stringify(latest),full};
 }

@@ -59,7 +59,7 @@ function secure(html,allowPulse=false){
  const requests=html.match(/\bfetch\s*\(/g)||[];
  assert.equal(requests.length,allowPulse?1:0,'Unexpected online dependency');
  assert(!html.includes('chatgpt.site'));
- const csp=allowPulse?policy.replace("connect-src 'none'", "connect-src 'self' https://kevin-etf-pulse.vercel.app/api/pulse"):policy;
+ const csp=allowPulse?policy.replace("connect-src 'none'", "connect-src 'self' https://kevin-etf-pulse.vercel.app/api/pulse https://kevin-etf-pulse.vercel.app/api/minute"):policy;
  return html.replace(/<head\b[^>]*>/i,m=>m+csp);
 }
 function makeEtf(html,e){
@@ -72,7 +72,7 @@ function makeEtf(html,e){
  html=section(html,'async function readPublishedOnce()','</script>',"$('intraday').onclick=()=>window.location.reload();\n");
  // Only the ETF view may load the derived same-origin archive and the fixed
  // live pulse endpoint. Reject any other newly introduced network code.
- const etfReload=reload.replace('Date.now()', "Date.now()+($('pnPulse').hidden?'':({nav:$('pulseEnd').value==='2026-12-21'?'#pulse-nav-cut':'#pulse-nav',minute:({'2026-12-21':'#pulse-video','2026-12-04':'#pulse-dec4','2026-11-26':'#pulse-nov26','2026-11-27':'#pulse-nov27'}[$('pulseEnd').value]||'#pulse-track'),replay:$('pulseEnd').value==='2026-12-21'?'#pulse-replay-cut':'#pulse-replay',high:$('pulseEnd').value==='2026-12-21'?'#pulse-high-cut':'#pulse-high',signal:$('pulseEnd').value==='2026-12-21'?'#pulse-signal-cut':'#pulse-signal',offer:'#pulse-offer'}[$('pulseModel').value]||'#pulse'))");
+ const etfReload=reload.replace('Date.now()', "Date.now()+($('pnPulse').hidden?'':({nav:$('pulseEnd').value==='2026-12-21'?'#pulse-nav-cut':'#pulse-nav',minute:$('pulseEnd').value==='2026-12-21'?'#pulse-v5-cut':'#pulse-v5',full:({'2026-12-21':'#pulse-video','2026-12-04':'#pulse-dec4','2026-11-26':'#pulse-nov26','2026-11-27':'#pulse-nov27'}[$('pulseEnd').value]||'#pulse-track'),replay:$('pulseEnd').value==='2026-12-21'?'#pulse-replay-cut':'#pulse-replay',high:$('pulseEnd').value==='2026-12-21'?'#pulse-high-cut':'#pulse-high',signal:$('pulseEnd').value==='2026-12-21'?'#pulse-signal-cut':'#pulse-signal',offer:'#pulse-offer'}[$('pulseModel').value]||'#pulse'))");
  return secure(html.replaceAll('window.location.reload()',etfReload),true);
 }
 // Daily returns commonly come from two integer prices. Store a small price
@@ -165,6 +165,8 @@ async function build(){
  const pulse=await addPulse(profit,prior,site,current);
  const pages={'index.html':projectPaths(home),'etf/index.html':projectPaths(makeEtf(pulse.html,e)),'etf/flows.json':flow.raw,'etf/nav.json':profit.raw,'etf/pulse.json':pulse.raw,'radar/index.html':projectPaths(makeRadar(radar,app,r,notices)),'release.json':JSON.stringify(current),'robots.txt':'User-agent: *\nDisallow: /\n'};
  pages['etf/pulse-live.json']=pulse.current;
+ pages['etf/minute.json']=pulse.full.raw;
+ pages['etf/minute-live.json']=pulse.full.current;
  pages['check/index.html']=await readFile(new URL('./check.html',import.meta.url),'utf8');
  for(const section of ['etf','radar']){
   const key=section+'/index.html';

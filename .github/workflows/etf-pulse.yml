@@ -1,4 +1,4 @@
-name: Check ETF five-minute snapshots
+name: Check ETF one-minute and legacy snapshots
 on:
   workflow_dispatch:
   push:
@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/etf-pulse.yml'
       - 'pulse-*.mjs'
+      - 'minute-*.mjs'
+      - 'minute-seed.json'
   schedule:
     # Shanghai sessions. The API drops unfinished bars, weekends and prior dates.
     - cron: '36,41,46,51,56 1 * * 1-5'
@@ -19,9 +21,24 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 7
     steps:
-      - name: Collect current session and validate market snapshot
+      - name: Check completed one-minute bars and session continuity
+        run: |
+          curl -fsS --retry 2 --retry-delay 8 --max-time 55 https://kevin-etf-pulse.vercel.app/api/minute -o "$RUNNER_TEMP/minute.json"
+          node - "$RUNNER_TEMP/minute.json" <<'NODE'
+          const r=JSON.parse(require('fs').readFileSync(process.argv[2],'utf8'));
+          const now=new Date(Date.now()+28800000).toISOString();
+          if(r.v!==2||r.error)throw Error('Invalid minute response');
+          if(!r.day){console.log('No active minute session.');process.exit(0)}
+          const {date,asOf,priorDate,close,events,marketChecked,misses}=r.day;
+          if(date!==now.slice(0,10)||!(priorDate<date)||asOf>now.slice(11,16)||misses.length||close.length!==25||!close.every(v=>Number.isFinite(v)&&v>0))throw Error('Invalid session');
+          if(asOf==='15:00'&&!marketChecked)throw Error('Close pending');
+          if(!events.every(e=>e.cost>0&&e.qty>0&&e.from<=e.time&&e.time<=asOf&&!e.retrospective))throw Error('Invalid minute signal');
+          console.log(date,asOf,'25 ETFs',events.length,'events today',marketChecked?'close checked':'intraday');
+          NODE
+      - name: Check legacy five-minute snapshot
+        if: always()
         run: |
           curl -fsS --retry 2 --retry-delay 8 --max-time 55 https://kevin-etf-pulse.vercel.app/api/pulse -o "$RUNNER_TEMP/pulse.json"
           node - "$RUNNER_TEMP/pulse.json" <<'NODE'
