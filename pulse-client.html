@@ -1,0 +1,153 @@
+<div class="sect" id="pulseBar">
+ <label for="pulseEnd">模拟截至 <select id="pulseEnd">
+  <option value="auto">最新行情</option><option value="2026-12-21">视频截止日 · 12 月 21 日</option>
+ </select></label>
+ <button type="button" id="pulseUpdate">更新估算</button>
+</div>
+<style>
+#pulseBar label{display:flex;gap:8px;align-items:center;min-width:0;color:var(--dim)}
+#pulseEnd,#pulseUpdate{padding:6px 9px;min-height:36px;font-size:14px;max-width:100%}
+#pulseCompare{margin:12px 0 18px;border-block:1px solid var(--line);padding:10px 0}
+#pulseCompare summary{font-size:15px;color:#174d74;font-weight:600;line-height:1.65}
+#pulseCompare td,#pulseCompare th{padding:6px 9px;font-size:14px}
+#pulseCompare h4{margin:13px 0 5px}
+#pulseCompare p,#pulseRule p{line-height:1.65}
+@media(max-width:540px){#pulseBar label{display:grid;gap:3px;flex:1}#pulseEnd{width:100%;min-width:0}#pulseUpdate{align-self:flex-end}#pulseEnd,#pulseUpdate{font-size:13px}}
+</style>
+<!-- PULSE CLIENT -->
+const renderPulse=(()=>{
+ let archive=/*CLOSED*/,quote=/*CURRENT*/;
+ const api='https://kevin-etf-pulse.vercel.app/api/pulse',rosterCodes=archive.codes;
+ const tab=$('pnPulseMode'),fixed=$('pnFixedMode'),endSelect=$('pulseEnd'),refresh=$('pulseUpdate');
+ let active=false,running=false,notice='',lastGlobal='',lastPull=0;
+ const asDate=()=>new Date(Date.now()+28800000).toISOString();
+ const latest=()=>archive.days.at(-1).date;
+ const book=()=>quote&&quote.priorDate===latest()?{...archive,days:archive.days.concat(quote)}:archive;
+ const isDay=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
+ function verify(day){
+  const time=t=>typeof t==='string'&&/^(09|10|11|13|14|15):[0-5][05]$/.test(t)&&((t>='09:35'&&t<='11:30')||(t>='13:05'&&t<='15:00'));
+  const pos=n=>Number.isFinite(n)&&n>0;
+  if(!day||!isDay(day.date)||!time(day.asOf)||day.close?.length!==25||!day.close.every(pos)||
+   !day.misses.every(x=>rosterCodes.includes(x))||!day.warnings.every(x=>rosterCodes.includes(x)))throw Error('bad day');
+  if(!day.events.every(e=>rosterCodes.includes(e.code)&&time(e.from)&&time(e.time)&&e.from<=e.time&&e.time<=day.asOf&&
+   pos(e.cost)&&pos(e.qty)&&Number.isInteger(e.bars)&&e.bars>0&&pos(e.peak)))throw Error('bad pulse');
+  if(new Set(day.events.map(e=>e.code+e.time)).size!==day.events.length)throw Error('duplicate');
+ }
+ function updateArchive(b){
+  if(!b||JSON.stringify(b.codes)!==JSON.stringify(rosterCodes)||b.days.length<archive.days.length||b.days.at(-1).date<=latest())return;
+  for(const [i,d] of b.days.entries()){
+   if(i<archive.days.length){
+    if(JSON.stringify(d)!==JSON.stringify(archive.days[i]))throw Error('session mismatch');
+   }else{
+    verify(d);
+    if(d.status!=='closed'||d.asOf!=='15:00'||d.date<=b.days[i-1].date||d.date>asDate().slice(0,10))throw Error('incomplete archive');
+   }
+  }
+  if(!b.dividends.every(([d,c,n])=>isDay(d)&&rosterCodes.includes(c)&&Number.isSafeInteger(n)&&n>0))throw Error('bad dividend');
+  if(JSON.stringify(b.dividends.filter(([d])=>d<=latest()))!==JSON.stringify(archive.dividends))throw Error('dividend mismatch');
+  archive=b;
+  if(quote?.date<=latest())quote=null;
+ }
+ function capture(day){
+  if(!day||day.date<=latest())return;
+  verify(day);
+  if(day.priorDate!==latest()||day.date>asDate().slice(0,10)||!['intraday','provisional'].includes(day.status))throw Error('gap');
+  if(!quote||day.date+day.asOf>=quote.date+quote.asOf)quote=day;
+ }
+ function compare(){
+  if($('pulseCompare').childElementCount)return;
+  const all=funds.filter(x=>rosterCodes.includes(x[0]));
+  if(all.length!==25)return;
+  const r=pulseResult(archive,all,'2026-12-21');
+  const early=pulseResult(archive,all,'2026-11-26'),next=pulseResult(archive,all,'2026-11-27');
+  const groups=[['沪深300',52.3,-.70],['中证500',10.7,4.26],['中证1000',8.3,3.70],['科创50',11,2.27],['上证50',9.6,.30],['创业板',5.6,2.09]];
+  const rows=[['大脉冲次数',203,r.count,'次',0],['估算投入',6208.6,r.cost/1e8,'亿元'],['含息盈亏',47,r.pnl/1e8,'亿元'],['含息盈亏率',.75,r.rate,'%'],['11 月 26 日盈亏',-171,early.pnl/1e8,'亿元'],['11 月 27 日盈亏变化',260,(next.pnl-early.pnl)/1e8,'亿元']];
+  const result=rows.map(([label,video,calc,unit,n=2])=>'<tr><td>'+label+'</td><td>'+fmt(video,n)+unit+'</td><td>'+fmt(calc,n)+unit+'</td><td>'+((calc>video)?'+':'')+fmt(calc-video,n)+(unit==='%'?' 个百分点':unit)+'</td></tr>').join('');
+  const groupRows=groups.map(([group,w,rate])=>{
+   const g=pulseResult(archive,all.filter(x=>x[2]===group),'2026-12-21');
+   return '<tr><td>'+group+'</td><td>'+fmt(w,1)+'%</td><td>'+fmt(100*g.cost/r.cost,1)+'%</td><td>'+signed(rate)+'%</td><td>'+signed(g.rate)+'%</td></tr>';
+  }).join('');
+  $('pulseCompare').innerHTML='<details><summary>视频对照 · 12 月 21 日　视频 +0.75%　模拟 '+signed(r.rate)+'%</summary>'+
+    '<p class="muted">固定比较 2026 年 10 月 15 日至 12 月 21 日的全部 25 只 ETF，不随当前筛选变化。视频未公开逐笔交易及阈值，以下为独立估算。</p>'+
+    '<div class="tbl"><table><thead><tr><th>项目</th><th>视频约值</th><th>本模型</th><th>模型减视频</th></tr></thead><tbody>'+result+'</tbody></table></div>'+
+    '<h4>六组资金占比与含息盈亏率</h4><div class="tbl"><table><thead><tr><th>指数</th><th>视频占比</th><th>模拟占比</th><th>视频收益</th><th>模拟收益</th></tr></thead><tbody>'+groupRows+'</tbody></table></div>'+
+    '<p class="muted">视频列出的六组占比合计 97.5%。本模型统计全部九组，不补填视频未列出的 2.5%。选取规则参考了同一时段的汇总数据，本次对照无法验证逐笔命中率或实际持仓。</p></details>';
+ }
+ $('pulseRule').innerHTML='<p>自 2026 年 10 月 15 日起，对每只 ETF 分上午和下午计算。跳过 09:35 的开盘段。以本半天此前最多 12 个有效五分钟段的成交额中位数为基准，至少需要 4 段，基准为正且超过其 3 倍才算异常。</p>'+
+  '<p>同一只基金相邻异常段的结束时间相差不超过 10 分钟就合并，异常段成交额合计达到 10 亿元才计入。仅将各段超过基准的部分模拟为买入。每段以开、高、低、收四价平均作为估算价，乘成交份额估算成交额。脉冲可能随新段合并，时间为北京时间。</p>'+
+  '<p>用新浪财经五分钟行情和未复权场内价估值，假设只买不卖、无交易费用，分红不再投入。盘后按腾讯日线复核，量差超过 1% 标记，超过 3%、收盘价不符、单只单日缺段超过 4 个或缺少净值校验时暂缓确认。分红随原有净值档案更新。行情可能延迟。</p>';
+ function paint(){
+  if(!active)return;
+  const b=book(),until=endSelect.value==='auto'?b.days.at(-1).date:endSelect.value;
+  const provisional=b.days.at(-1).status!=='closed'&&until>=b.days.at(-1).date;
+  const msg=endSelect.value==='auto'?
+   [notice||'盘中每分钟检查，仅纳入已结束的五分钟段。',provisional?(quote.marketChecked?'收盘价已核，分红待净值更新后复核。':'当日分红和行情待盘后复核。'):''].filter(Boolean).join(' '):'历史回看 · 截止日固定，选择「最新行情」恢复更新。';
+  drawPulse(b,relevant(),until,msg);
+  compare();
+ }
+ function selectDate(value){
+  $('pulseExtra')?.remove();
+  if(value!=='auto'&&value!=='2026-12-21'){
+   const opt=new Option('上方所选日 · '+value,value);opt.id='pulseExtra';endSelect.add(opt);
+  }
+  endSelect.value=value;
+ }
+ function render(){
+  if(lastGlobal!==current){
+   selectDate(current===days.at(-1)?'auto':current);
+   lastGlobal=current;
+  }
+  paint();
+ }
+ async function read(url,timeout){
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),timeout);
+  try{
+   const r=await fetch(url,{signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+   if(!r.ok)throw Error('no data');
+   return await r.json();
+  }finally{clearTimeout(timer)}
+ }
+ async function pull(force=false){
+  if(!active||running||document.hidden||endSelect.value!=='auto'||!/^https?:$/.test(location.protocol))return;
+  const now=asDate(),today=now.slice(0,10),clock=now.slice(11,16),weekday=new Date(now).getUTCDay();
+  const market=weekday>0&&weekday<6&&((clock>='09:35'&&clock<='11:36')||(clock>='13:05'&&clock<='15:06'));
+  const pending=today>latest()&&clock>='15:06'&&weekday>0&&weekday<6;
+  if(!force&&(Date.now()-lastPull<(market?55000:pending?300000:1800000)))return;
+  running=true;lastPull=Date.now();refresh.disabled=true;refresh.textContent='更新中…';
+  try{
+   let failed=false;
+   const shouldQuery=today>latest()&&clock>='09:35'&&weekday>0&&weekday<6;
+   const [history,live]=await Promise.allSettled([
+     read('./pulse.json?v='+Date.now(),12000),shouldQuery?read(api,36000):Promise.resolve(null)
+   ]);
+   if(history.status==='fulfilled')updateArchive(history.value);
+   else failed=true;
+   if(live.status==='fulfilled'&&live.value?.v===1&&live.value.day)capture(live.value.day);
+   else if(shouldQuery&&latest()<today){
+    capture(await read('./pulse-live.json?v='+Date.now(),10000));
+    failed=live.status==='rejected';
+   }
+   const tip=book().days.at(-1);
+   const lastDue=clock>'15:00'?'15:00':clock>'11:30'&&clock<'13:05'?'11:30':clock;
+   const lag=Date.parse(today+'T'+lastDue+':00Z')-Date.parse(today+'T'+tip.asOf+':00Z');
+   const delayed=(market||pending)&&(tip.date<today||(pending?tip.asOf<'15:00':lag>7*60000));
+   notice=failed||delayed?'部分行情暂未更新，保留最近可用记录。':('北京 '+asDate().slice(11,16)+' 已检查 · 盘中每分钟检查已完成的五分钟段。');
+  }catch{notice='记录缺失或交易日不连续，保留最近可用记录。'}
+  finally{running=false;refresh.disabled=false;refresh.textContent='更新估算';paint()}
+ }
+ function switchTo(v){
+  active=v;
+  $('pnFixed').hidden=v;$('pnPulse').hidden=!v;
+  fixed.setAttribute('aria-pressed',String(!v));tab.setAttribute('aria-pressed',String(v));
+  if(v){render();void pull(true)}else renderProfit();
+ }
+ tab.onclick=()=>switchTo(true);fixed.onclick=()=>switchTo(false);
+ endSelect.onchange=()=>{paint();void pull(true)};
+ refresh.onclick=()=>{selectDate('auto');paint();void pull(true)};
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pull()});
+ setInterval(()=>void pull(),60000);
+ if(location.hash==='#pulse'||location.hash==='#pnPulse'){
+  setTimeout(()=>{switchTo(true);$('profit').scrollIntoView({block:'start'})},0);
+ }
+ return render;
+})();

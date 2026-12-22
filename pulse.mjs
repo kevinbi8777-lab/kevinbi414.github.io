@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {digest} from './flows.mjs';
+import {codes,slots,makeDay,pulseResult,frame} from './pulse-core.mjs';
+import {history,dailyQuotes,pool,live} from './pulse-feed.mjs';
+const src=p=>readFile(new URL('./'+p,import.meta.url),'utf8');
+const seed=JSON.parse(await src('pulse-seed.json'));
+const last=b=>b.days.at(-1).date;
+const positive=n=>Number.isFinite(n)&&n>0;
+export function validatePulse(b,nav){
+ assert.deepEqual(b.codes,codes);
+ assert.deepEqual(nav.codes,codes);
+ const dates=nav.rows.map(r=>r[0]).filter(d=>d>='2026-10-15');
+ assert(b.days.length>=48&&b.days.length<=dates.length);
+ for(const [i,d] of b.days.entries()){
+  assert(d.date===dates[i]&&d.status==='closed'&&d.asOf==='15:00');
+  assert(d.close.length===25&&d.close.every(positive));
+  assert([...d.misses,...d.warnings].every(c=>codes.includes(c)));
+  const ids=new Set();
+  for(const x of d.events){
+   assert(codes.includes(x.code)&&slots.includes(x.from)&&slots.includes(x.time)&&x.time>=x.from);
+   assert(!ids.has(x.code+x.time));ids.add(x.code+x.time);
+   assert(positive(x.cost)&&positive(x.qty)&&x.peak>3&&Number.isInteger(x.bars)&&x.bars>0);
+  }
+ }
+ assert.deepEqual(b.days.slice(0,48),seed.days);
+ assert.deepEqual(b.dividends,nav.dividends.filter(([d])=>d>=dates[0]&&d<=last(b)));
+ return b;
+}
+export async function extendPulse(b,nav,feed={history,dailyQuotes}){
+ const dates=nav.rows.map(r=>r[0]).filter(d=>d>last(b));
+ if(!dates.length)return b;
+ // Full day recomputation, never increment an archived position from a live response.
+ const n=dates.length+3;
+ const bars=await pool(c=>feed.history(c,Math.min(5000,48*n)));
+ const daily=await pool(c=>feed.dailyQuotes(c,Math.max(10,n)));
+ const next=structuredClone(b);
+ for(const d of dates){
+  try{next.days.push(makeDay(d,bars,'15:00',daily))}
+  catch(err){console.warn('ETF pulse day held for review',err.message);break}
+ }
+ next.dividends=nav.dividends.filter(([d])=>d>=seed.days[0].date&&d<=last(next));
+ return validatePulse(next,nav);
+}
+async function previous(prior,site,nav){
+ if(!prior?.pulseHash)return validatePulse(seed,nav);
+ assert(/^[a-f0-9]{64}$/.test(prior.pulseHash));
+ if(prior.pulseThrough===last(seed)&&prior.pulseHash===digest(JSON.stringify(seed)))return validatePulse(seed,nav);
+ const res=await fetch(site+'etf/pulse.json?v='+prior.pulseHash,{signal:AbortSignal.timeout(18000)});
+ assert(res.ok);
+ const raw=await res.text();
+ assert.equal(digest(raw),prior.pulseHash);
+ const b=validatePulse(JSON.parse(raw),nav);
+ assert.equal(last(b),prior.pulseThrough);
+ return b;
+}
+export async function addPulse(profit,prior,site,current){
+ const nav=JSON.parse(profit.raw);
+ const old=await previous(prior,site,nav);
+ let archive=old,latest=null;
+ try{archive=await extendPulse(old,nav)}catch{console.warn('ETF pulse: no new verified close')}
+ const raw=JSON.stringify(archive);
+ current.pulseHash=digest(raw);
+ current.pulseThrough=last(archive);
+ const stamp=frame();
+ if(stamp.date>last(archive)&&stamp.asOf){
+  try{
+   const candidate=await live();
+   if(candidate?.priorDate===last(archive))latest=candidate;
+  }catch{console.warn('ETF pulse: incomplete intraday response')}
+ }
+ current.pulseEstimate=latest?latest.date+' '+latest.asOf:null;
+ const [panel,client]=await Promise.all([src('pulse-panel.html'),src('pulse-client.html')]);
+ const [body,draw]=panel.split('<!-- PULSE SCRIPT -->'),[navBar,js]=client.split('<!-- PULSE CLIENT -->');
+ const marker='<!-- PULSE VIEW -->',hook='renderFlow();renderProfit();';
+ assert(profit.html.includes(marker)&&profit.html.includes(hook)&&js&&draw);
+ const inject=[pulseResult.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest))].join('\n');
+ const html=profit.html.replace(marker,()=>navBar+body)
+  .replace('const renderProfit=(()=>{',()=>inject+'\nconst renderProfit=(()=>{')
+  .replace(hook,hook+'renderPulse();');
+ return {raw,html,current:JSON.stringify(latest)};
+}

@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {withFlow} from './flows.mjs';
 import {addProfit} from './profit.mjs';
+import {addPulse} from './pulse.mjs';
 import {alignRadar} from './radar-windows.mjs';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
 const run=promisify(execFile);
@@ -53,11 +54,13 @@ export function check(e,r,last){
 }
 const reload="location.protocol==='file:'?location.reload():location.replace(location.pathname+'?v='+Date.now())";
 const policy='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src \'self\' data: blob:; font-src data:; manifest-src \'self\'; base-uri \'none\'; form-action \'none\'; connect-src \'none\'">';
-function secure(html){
+function secure(html,allowPulse=false){
  assert(!html.includes('type="password"'));
- assert(!/\bfetch\s*\(/.test(html),'Unexpected online dependency');
+ const requests=html.match(/\bfetch\s*\(/g)||[];
+ assert.equal(requests.length,allowPulse?1:0,'Unexpected online dependency');
  assert(!html.includes('chatgpt.site'));
- return html.replace(/<head\b[^>]*>/i,m=>m+policy);
+ const csp=allowPulse?policy.replace("connect-src 'none'", "connect-src 'self' https://kevin-etf-pulse.vercel.app/api/pulse"):policy;
+ return html.replace(/<head\b[^>]*>/i,m=>m+csp);
 }
 function makeEtf(html,e){
  text(html,'国家队 ETF 观察台');
@@ -67,7 +70,10 @@ function makeEtf(html,e){
  html=html.replaceAll('数据连接与 CSV 导入','CSV 导入').replace('以下个人行情连接和 CSV 导入仅供可选补充。','可另行导入 CSV。');
  html=section(html,'let netBusy=false','function showSnapshot(j)',"$('dataSetupLink').onclick=()=>$('dataSetup').open=true;\n$('pageRefresh').onclick=()=>window.location.reload();\n");
  html=section(html,'async function readPublishedOnce()','</script>',"$('intraday').onclick=()=>window.location.reload();\n");
- return secure(html.replaceAll('window.location.reload()',reload));
+ // Only the ETF view may load the derived same-origin archive and the fixed
+ // live pulse endpoint. Reject any other newly introduced network code.
+ const etfReload=reload.replace('Date.now()', "Date.now()+($('pnPulse').hidden?'':'#pulse')");
+ return secure(html.replaceAll('window.location.reload()',etfReload),true);
 }
 // Daily returns commonly come from two integer prices. Store a small price
 // difference only when decoding it yields exactly the same JavaScript number.
@@ -156,7 +162,9 @@ async function build(){
  }
  const flow=await withFlow(etf,e,r,prior,site,current);
  const profit=await addProfit(flow,e,prior,site,current);
- const pages={'index.html':projectPaths(home),'etf/index.html':projectPaths(makeEtf(profit.html,e)),'etf/flows.json':flow.raw,'etf/nav.json':profit.raw,'radar/index.html':projectPaths(makeRadar(radar,app,r,notices)),'release.json':JSON.stringify(current),'robots.txt':'User-agent: *\nDisallow: /\n'};
+ const pulse=await addPulse(profit,prior,site,current);
+ const pages={'index.html':projectPaths(home),'etf/index.html':projectPaths(makeEtf(pulse.html,e)),'etf/flows.json':flow.raw,'etf/nav.json':profit.raw,'etf/pulse.json':pulse.raw,'radar/index.html':projectPaths(makeRadar(radar,app,r,notices)),'release.json':JSON.stringify(current),'robots.txt':'User-agent: *\nDisallow: /\n'};
+ pages['etf/pulse-live.json']=pulse.current;
  pages['check/index.html']=await readFile(new URL('./check.html',import.meta.url),'utf8');
  for(const section of ['etf','radar']){
   const key=section+'/index.html';

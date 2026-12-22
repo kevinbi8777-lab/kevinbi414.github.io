@@ -1,0 +1,286 @@
+<div id="pulseView">
+ <div class="sect">
+  <p class="muted" id="pulseScope"></p>
+  <span class="badge" id="pulseState"></span>
+ </div>
+ <p class="muted" id="pulseMessage" role="status"></p>
+ <div id="pulseData" hidden>
+  <div id="pulseMain">
+   <div id="pulseSummary"></div>
+   <div id="pulseChart"></div>
+   <div id="pulseMoney"></div>
+  </div>
+  <p class="muted">放量模拟按异常成交推算买入。公开行情无法确认买家、买卖方向或国家队的实际成本。</p>
+  <details id="pulseGaps" class="muted" hidden>
+   <summary id="pulseGapTitle"></summary>
+   <p>缺少的五分钟记录不计入模拟，可能影响买入次数和成本。待核对数据仍可能修订。</p>
+   <div id="pulseGapList"></div>
+  </details>
+  <div id="pulseCompare"></div>
+  <div class="sect pulseTools">
+   <h3 id="pulseCount">逐只 ETF 放量模拟</h3>
+   <div class="minor">
+    <select id="pulseSort" aria-label="放量模拟排序">
+     <option value="cost">按投入金额</option><option value="high">盈亏率从高到低</option>
+     <option value="low">盈亏率从低到高</option><option value="count">按脉冲次数</option>
+     <option value="default">按指数分组</option>
+    </select>
+    <button type="button" id="pulseExport">导出成本 CSV</button>
+   </div>
+  </div>
+  <div class="tbl" id="pulseGrid" tabindex="0" role="region" aria-label="逐只 ETF 模拟持仓及加权成本">
+   <table>
+    <thead><tr><th>ETF / 代码</th><th>含息盈亏率</th><th>加权成本<br>元 / 份</th><th>截止价<br>元 / 份</th><th>估算投入<br>亿元</th><th>含息盈亏<br>亿元</th><th>现金分红<br>亿元</th><th>模拟持仓<br>亿份</th><th>脉冲次数</th></tr></thead>
+    <tbody id="pulseBody"></tbody>
+   </table>
+  </div>
+  <div class="sect pulseTools">
+   <h3 id="pulseEventTitle">逐笔放量模拟</h3>
+   <button type="button" id="pulseEventExport">导出脉冲 CSV</button>
+  </div>
+  <div class="tbl" id="pulseEventGrid" tabindex="0" role="region" aria-label="按时间倒序排列的逐笔放量模拟">
+   <table>
+    <thead><tr><th>ETF / 代码</th><th>交易日</th><th>脉冲时段</th><th>模拟买价<br>元 / 份</th><th>本笔后均价<br>元 / 份</th><th>估算投入<br>亿元</th><th>模拟买入<br>亿份</th><th>最大倍数</th><th>异常段数</th></tr></thead>
+    <tbody id="pulseEventBody"></tbody>
+   </table>
+  </div>
+  <p class="muted" id="pulseEventNote"></p>
+ </div>
+ <details id="pulseExplain" class="muted">
+  <summary>查看放量规则、成本算法与分红</summary>
+  <div id="pulseRule"></div>
+  <p>同一 ETF 的加权成本 = 累计模拟投入 ÷ 累计模拟买入份额。含息盈亏 = 模拟持仓按截止价计算的市值 + 持有期间现金分红 − 累计模拟投入。含息盈亏率 = 含息盈亏 ÷ 累计模拟投入。未建仓时没有收益率。</p>
+  <p id="pulseDivs"></p>
+ </details>
+</div>
+<style>
+#pulseView{min-width:0}
+#pulseView #pulseState{margin:0;font-size:13px}
+#pulseMessage{overflow-wrap:anywhere}
+#pulseMessage:empty,#pulseCompare:empty,#pulseChart:empty{display:none}
+#pulseMain{display:grid;grid-template-columns:minmax(240px,28%) minmax(0,1fr);align-items:center;background:#f3f7fa;border-radius:8px;margin:12px 0 9px}
+#pulseSummary{padding:15px 20px}
+#pulseSummary strong{display:block;font-size:clamp(30px,3vw,40px);line-height:1.25;letter-spacing:-.025em;margin:4px 0;overflow-wrap:anywhere}
+#pulseSummary .pulseHeld{display:inline-block;white-space:nowrap}
+#pulseChart{padding:9px 17px 9px 0;min-width:0}
+#pulseChart svg{display:block;height:110px;width:100%;outline-offset:2px}
+#pulseChart svg:focus-visible{outline:2px solid var(--accent)}
+#pulseChart text{font-family:inherit;fill:var(--dim);font-size:12px}
+#pulseChart div{text-align:center;color:#27435b;min-height:20px;font-size:13px}
+#pulseMoney{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);padding:10px 0 12px}
+#pulseMoney>div{padding:0 20px}
+#pulseMoney>div+div{border-left:1px solid var(--line)}
+#pulseMoney strong{display:block;font-size:clamp(18px,1.7vw,24px);line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
+#pulseView .pulseTools{margin:15px 0 8px}
+#pulseView .pulseTools :is(select,button){min-height:36px;font-size:14px;padding:5px 9px}
+#pulseView .pulseTools button:disabled{cursor:default}
+#pulseView .tbl{max-height:320px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:7px;margin:8px 0 10px}
+#pulseView table{border-collapse:separate;border-spacing:0;font-size:15px}
+#pulseView :is(th,td){padding:7px 10px}
+#pulseView th{position:sticky;top:0;z-index:2;line-height:1.35}
+#pulseView :is(td,th):first-child{position:sticky;left:0;box-shadow:1px 0 var(--line)}
+#pulseView th:first-child{z-index:3}
+#pulseView td:first-child{z-index:1;background:#fff}
+#pulseView tr:hover td{background:#f1f7fb}
+#pulseView td button{text-align:left}
+#pulseView td small{display:inline;margin-left:8px}
+#pulseBody td:nth-child(2){font-weight:750;font-size:16px}
+#pulseView summary{color:#254d6c}
+#pulseView details p{max-width:90ch}
+#pulseGaps{padding:8px 12px;background:#fff8e7;border-left:3px solid var(--accent);margin:9px 0}
+#pulseGaps summary{color:#805a12}
+#pulseGapList{max-height:135px;overflow:auto}
+#pulseExplain{margin-top:11px}
+@media(max-width:740px){
+ #pulseView .sect{gap:5px}
+ #pulseView #pulseState{font-size:12px;padding:3px 7px}
+ #pulseScope{margin-bottom:1px}
+ #pulseScope span{display:block}
+ #pulseMain{grid-template-columns:minmax(0,1fr)}
+ #pulseSummary{padding:10px 12px 5px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:1px 6px}
+ #pulseSummary strong{grid-column:1;grid-row:2;margin:0}
+ #pulseSummary>span:first-child{grid-column:1/-1}
+ #pulseSummary>span:last-child{text-align:right;font-size:13px}
+ #pulseChart{padding:0 9px 4px}
+ #pulseMoney{padding:8px 0;text-align:center}
+ #pulseMoney>div{padding:0 3px}
+ #pulseMoney strong{font-size:clamp(14px,4.1vw,18px)}
+ #pulseMoney span{font-size:12px}
+ #pulseMoney span span{display:inline-block}
+ #pulseView .pulseTools .minor{width:100%;justify-content:space-between;gap:5px}
+ #pulseView .pulseTools :is(select,button){font-size:13px;max-width:100%;padding:5px 7px}
+ #pulseView :is(td,th){padding:7px 9px}
+ #pulseView td small{display:block;margin:0}
+ #pulseView td button{white-space:normal;width:108px;font-size:13px}
+ #pulseBody td:nth-child(2),#pulseView h3{font-size:15px}
+}
+</style>
+<!-- PULSE SCRIPT -->
+function drawPulse(book,roster,until,message){
+ const first='2026-10-15',result=book&&roster.length?pulseResult(book,roster,until):null;
+ const pct=v=>Number.isFinite(v)?signed(v)+'%':'—';
+ const price=v=>Number.isFinite(v)&&v>0?fmt(v,4):'—';
+ const yi=(v,showSign=false)=>{
+  if(!Number.isFinite(v))return '—';
+  const small=v!==0&&Math.abs(v)<500000;
+  return (showSign&&v>0?'+':'')+(small?fmt(v/1e8,Math.abs(v)<5000?6:4):fmt(v/1e8));
+ };
+ const chartBox=$('pulseChart');
+ chartBox.pulseObserver?.disconnect();
+ $('pulseMessage').textContent=message||'';
+ $('pulseState').hidden=!result;
+ $('pulseData').hidden=!result;
+ $('pulseExport').disabled=!result;
+ $('pulseEventExport').disabled=!result?.events.length;
+ if(!result){
+  $('pulseScope').textContent=until<first?'放量模拟从 '+first+' 开始，所选日期早于起算日。':'所选范围暂无可用的分时记录。';
+  $('pulseDivs').textContent='';
+  chartBox.replaceChildren();
+  $('pulseBody').replaceChildren();
+  $('pulseEventBody').replaceChildren();
+  $('pulseExport').onclick=$('pulseEventExport').onclick=$('pulseSort').onchange=null;
+  return;
+ }
+ const {end,cells,cost,pnl,cash,held,rate,count,events}=result;
+ const included=new Set(cells.map(c=>c.code));
+ const scope=cells.length===1?cells[0].name:new Set(cells.map(c=>c.group)).size===1?cells[0].group:'全部指数';
+ const state=end.marketChecked?'收盘已核 · 分红待核':({closed:'已复核日线',provisional:'收盘待复核',intraday:'盘中估算'}[end.status]||'待核对');
+ $('pulseScope').innerHTML=esc(scope)+' <span>'+first+' 至 '+esc(end.date)+' '+esc(end.asOf)+'（北京）</span>'+(end.date<until?' · 尚无更晚记录':'');
+ $('pulseState').textContent=state;
+ $('pulseSummary').innerHTML='<span class="muted">放量模拟 · 含息盈亏率</span><strong class="'+color(rate)+'">'+(held?pct(rate):'未建仓')+'</strong>'+
+  '<span class="muted">'+fmt(count,0)+' 次脉冲 · <span class="pulseHeld">建仓 '+held+' / '+cells.length+' 只</span></span>';
+ $('pulseMoney').innerHTML=[['估算投入',cost],['含息盈亏',pnl],['现金分红',cash]].map(([title,n],i)=>
+  '<div><span class="muted">'+title+'<span>（亿元）</span></span><strong class="'+(held&&i===1?color(n):'')+'">'+(held?yi(n,i===1):'—')+'</strong></div>').join('');
+ const gaps=[],issues=new Map(),byCode=new Map();
+ let missing=0,warnings=0;
+ for(const day of book.days){
+  if(day.date<first||day.date>end.date)continue;
+  const absent=(day.misses||[]).filter(code=>included.has(code));
+  const review=(day.warnings||[]).filter(code=>included.has(code));
+  if(!absent.length&&!review.length)continue;
+  missing+=absent.length;warnings+=review.length;
+  const terms=[];
+  for(const code of new Set([...absent,...review])){
+   const n=absent.filter(c=>c===code).length;
+   const note=[n?'缺 '+n+' 段':'',review.includes(code)?'日成交量差超 1%':''].filter(Boolean).join('、');
+   terms.push(code+' '+note);
+   issues.set(day.date+code,note);
+   if(!byCode.has(code))byCode.set(code,[]);
+   byCode.get(code).push(day.date+' '+note);
+  }
+  gaps.push(day.date+'　'+terms.join('，'));
+ }
+ $('pulseGaps').hidden=!gaps.length;
+ const gapTitle=[missing?'缺 '+missing+' 段五分钟记录':'',warnings?warnings+' 条日成交量差超 1%':''].filter(Boolean).join(' · ');
+ $('pulseGapTitle').textContent=gapTitle+' · 明细';
+ $('pulseGapList').innerHTML=gaps.reverse().map(line=>'<div>'+esc(line)+'</div>').join('');
+ const dividends=book.dividends.filter(([d,code])=>d>=first&&d<=end.date&&included.has(code));
+ $('pulseDivs').textContent=dividends.length?'除息记录（元 / 份）　'+dividends.map(([d,code,n])=>d+' · '+code+'　'+fmt(n/10000,4)).join('，')+'。只按除息日前已模拟持有的份额计算。':'本区间未记录现金分红。';
+ const wins=cells.filter(c=>c.rate>0).length,losses=cells.filter(c=>c.rate<0).length;
+ $('pulseCount').textContent='逐只 ETF 放量模拟 · '+[wins+' 盈',losses+' 亏',held>wins+losses?(held-wins-losses)+' 平':'',cells.length>held?(cells.length-held)+' 未建仓':''].filter(Boolean).join(' ');
+ const nameCell=c=>'<td><button type="button" data-pulse-code="'+esc(c.code)+'">'+esc(c.name)+'<small>'+esc(c.code)+'</small></button></td>';
+ function choose(e){
+  const code=e.target.closest('[data-pulse-code]')?.dataset.pulseCode;
+  if(!included.has(code))return;
+  $('fund').value=code;
+  $('fund').dispatchEvent(new Event('change'));
+ }
+ $('pulseBody').onclick=$('pulseEventBody').onclick=choose;
+ const sorter=$('pulseSort');
+ function sorted(){
+  const order=sorter.value;
+  if(order==='default')return cells;
+  return cells.slice().sort((a,b)=>{
+   if(order==='cost'||order==='count')return b[order]-a[order];
+   if(a.rate==null||b.rate==null)return Number(a.rate==null)-Number(b.rate==null);
+   return order==='low'?a.rate-b.rate:b.rate-a.rate;
+  });
+ }
+ function rows(){
+  $('pulseBody').innerHTML=sorted().map(c=>'<tr>'+nameCell(c)+
+   '<td class="'+color(c.rate)+'">'+(c.qty?pct(c.rate):'未建仓')+'</td><td>'+price(c.avg)+'</td><td>'+price(c.price)+'</td>'+
+   '<td>'+yi(c.cost)+'</td><td class="'+color(c.pnl)+'">'+(c.qty?yi(c.pnl,true):'—')+'</td>'+
+   '<td>'+(c.qty?yi(c.cash):'—')+'</td><td>'+yi(c.qty)+'</td><td>'+fmt(c.count,0)+'</td></tr>').join('');
+ }
+ const ledger=new Map();
+ const trades=events.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time)||a.code.localeCompare(b.code)).map(e=>{
+  const total=ledger.get(e.code)||{cost:0,qty:0};
+  total.cost+=e.cost;total.qty+=e.qty;
+  ledger.set(e.code,total);
+  return {...e,buy:e.cost/e.qty,avg:total.cost/total.qty};
+ }).reverse();
+ // The feed labels each bar with the time it closes.
+ function startTime(e){
+  const [hour,minute]=e.from.split(':').map(Number);
+  const t=hour*60+minute-5;
+  return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+ }
+ const slot=e=>esc(startTime(e)+'–'+e.time);
+ $('pulseEventTitle').textContent='逐笔脉冲 · '+fmt(trades.length,0)+' 次';
+ $('pulseEventGrid').hidden=!trades.length;
+ $('pulseEventBody').innerHTML=trades.map(e=>'<tr>'+nameCell(e)+'<td>'+esc(e.date)+'</td><td>'+slot(e)+'</td>'+
+  '<td>'+price(e.buy)+'</td><td>'+price(e.avg)+'</td><td>'+yi(e.cost)+'</td><td>'+yi(e.qty)+'</td>'+
+  '<td>'+(Number.isFinite(e.peak)?fmt(e.peak)+'×':'—')+'</td><td>'+fmt(e.bars,0)+'</td></tr>').join('');
+ $('pulseEventNote').textContent=trades.length?'按时间倒序显示。本笔后均价按单只 ETF 从起算日累计计算，点击名称可筛选该基金。':'所选范围内没有记录到满足条件的脉冲。';
+ sorter.onchange=()=>{rows();$('pulseGrid').scrollTop=0};
+ rows();
+ function exportCsv(kind,lines){
+  const csv='\ufeff'+lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const a=document.createElement('a');
+  a.download='ETF-放量模拟-'+kind+'-'+first+'至'+end.date+'.csv';
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+ }
+ const dec=(v,n=2)=>Number.isFinite(v)?v.toFixed(n):'';
+ const note='放量模拟，无法确认国家队实际成交';
+ const label=end.date+' '+end.asOf;
+ $('pulseExport').onclick=()=>exportCsv('持仓成本',[
+  ['起算日','截至北京时间','状态','基金代码','名称','指数','含息盈亏率','加权成本元','截止价元','估算投入元','含息盈亏元','现金分红元','模拟份额','脉冲次数','组合含息盈亏率','本基金数据质量','说明'],
+  ...sorted().map(c=>[first,label,state,c.code,c.name,c.group,c.qty?pct(c.rate):'未建仓',dec(c.avg,6),dec(c.price,4),dec(c.cost),c.qty?dec(c.pnl):'',c.qty?dec(c.cash):'',dec(c.qty,4),c.count,pct(rate),byCode.get(c.code)?.join('，'),note])
+ ]);
+ $('pulseEventExport').onclick=()=>exportCsv('逐笔脉冲',[
+  ['交易日','开始时间','结束时间','基金代码','名称','指数','模拟买价元','本笔后加权成本元','估算投入元','模拟份额','最大倍数','异常段数','当日数据质量','截至北京时间','截至日状态','说明'],
+  ...trades.map(e=>[e.date,startTime(e),e.time,e.code,e.name,e.group,dec(e.buy,6),dec(e.avg,6),dec(e.cost),dec(e.qty,4),dec(e.peak,4),e.bars,issues.get(e.date+e.code),label,state,note])
+ ]);
+ const line=result.curve;
+ const valid=line.map(([,v],i)=>Number.isFinite(v)?i:-1).filter(i=>i>=0);
+ function renderTrend(){
+  if(!valid.length){chartBox.replaceChildren();return}
+  const width=Math.max(245,chartBox.clientWidth-20),left=9,right=width-65;
+  const high=Math.max(0,...valid.map(i=>line[i][1])),low=Math.min(0,...valid.map(i=>line[i][1]));
+  const x=i=>left+(right-left)*i/Math.max(1,line.length-1);
+  const y=v=>high===low?45:9+(high-v)*74/(high-low);
+  const path=valid.map((i,j)=>(valid[j-1]===i-1?'L':'M')+x(i).toFixed(2)+' '+y(line[i][1]).toFixed(2)).join('');
+  const ink=rate<0?'#1d597f':'#a93429';
+  chartBox.innerHTML='<svg tabindex="0" role="img" aria-label="放量模拟含息盈亏走势，左右方向键逐日查看" viewBox="0 0 '+width+' 110" preserveAspectRatio="none">'+
+   '<path d="M'+left+' '+y(0)+'H'+right+'" stroke="#c7d4df" stroke-dasharray="3 4"/>'+
+   '<path d="'+path+'" stroke="'+ink+'" stroke-width="2" stroke-linejoin="round" fill="none"/>'+
+   '<circle r="3.6" fill="'+ink+'"/><text x="'+left+'" y="103">'+esc(line[0][0].slice(5))+'</text>'+
+   (line.length>1?'<text text-anchor="end" x="'+right+'" y="103">'+esc(line.at(-1)[0].slice(5))+'</text>':'')+
+   '<text text-anchor="end" x="'+(width-1)+'" y="'+(y(high)+4)+'">'+fmt(high,1)+'%</text>'+
+   (high===low?'':'<text text-anchor="end" x="'+(width-1)+'" y="'+(y(low)+4)+'">'+fmt(low,1)+'%</text>')+'</svg><div></div>';
+  const svg=chartBox.querySelector('svg'),dot=svg.querySelector('circle'),tip=chartBox.querySelector('div');
+  let index;
+  function show(i){
+   index=Math.min(line.length-1,Math.max(0,i));
+   const [d,v]=line[index];
+   dot.setAttribute('cx',x(index));dot.setAttribute('cy',y(v??0));
+   dot.setAttribute('visibility',Number.isFinite(v)?'visible':'hidden');
+   tip.textContent=d+'　'+(Number.isFinite(v)?pct(v):index<valid[0]?'未建仓':'暂无数据');
+  }
+  svg.onpointermove=e=>{
+   const box=svg.getBoundingClientRect();
+   show(Math.round(((e.clientX-box.left)*width/box.width-left)*(line.length-1)/(right-left)));
+  };
+  svg.onpointerleave=()=>show(line.length-1);
+  svg.onkeydown=e=>{
+   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1))}
+  };
+  show(line.length-1);
+ }
+ renderTrend();
+ if(window.ResizeObserver){
+  chartBox.pulseObserver=new ResizeObserver(renderTrend);
+  chartBox.pulseObserver.observe(chartBox);
+ }
+}

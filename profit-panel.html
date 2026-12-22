@@ -1,6 +1,14 @@
 <section class="card" id="profit" aria-labelledby="pnTitle">
+ <div class="sect pnModes">
+  <h2 id="pnTitle">国家队预估盈亏</h2>
+  <div class="pnSwitch" role="group" aria-label="盈亏估算模式">
+   <button type="button" id="pnFixedMode" aria-controls="pnFixed" aria-pressed="true">汇金披露组合</button>
+   <button type="button" id="pnPulseMode" aria-controls="pnPulse" aria-pressed="false">视频放量模拟</button>
+  </div>
+ </div>
+ <div id="pnFixed">
  <div class="sect">
-  <h2 id="pnTitle">国家队预估盈亏 <span class="badge">汇金披露组合模拟</span></h2>
+  <span class="muted">固定持仓 · 按净值估算</span>
   <div class="minor"><label for="pnStart">假设买入日<select id="pnStart"></select></label>
    <button id="pnExport" type="button">导出盈亏 CSV</button></div>
  </div>
@@ -22,10 +30,18 @@
   <p>按上方交易日、分组和基金筛选，若仅选一只则显示其自身表现。净值与分红取自<a href="https://fundf10.eastmoney.com/jjjz_510300.html" target="_blank" rel="noopener">天天基金历史净值</a>。本栏不使用个人 CSV、市场净申赎或盘中放量推断国家队交易。2026 年中报未提供同样的实名持仓明细，<a href="https://www.sse.com.cn/disclosure/fund/announcement/c/new/2026-08-29/510300_20260829_2Q86.pdf#page=59" target="_blank" rel="noopener">查看中报示例</a>。</p>
   <p id="pnDivs"></p>
  </details>
+ </div>
+ <div id="pnPulse" hidden><!-- PULSE VIEW --></div>
 </section>
 <style>
 #profit{font-variant-numeric:tabular-nums;scroll-margin:14px}
 #profit .sect{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#profit [hidden]{display:none!important}
+#profit .pnModes{margin-bottom:12px}
+#profit .pnSwitch{display:flex;gap:3px;background:#edf3f8;border-radius:7px;padding:3px}
+#profit .pnSwitch button{flex:1;border:0;font-size:14px;font-weight:600;background:transparent;padding:7px 11px;color:#355572;white-space:nowrap}
+#profit .pnSwitch [aria-pressed=true]{color:white;background:#163e5e}
+@media(max-width:740px){#profit .pnSwitch{width:100%}#profit .pnSwitch button{padding-inline:4px}}
 #profit .badge{font-weight:500;vertical-align:middle;margin-left:4px}
 #profit #pnTitle{line-height:1.5}
 #profit .minor{align-items:center;min-width:0}
