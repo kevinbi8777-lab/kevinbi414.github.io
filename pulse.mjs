@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {digest} from './flows.mjs';
-import {codes,slots,makeDay,pulseResult,frame} from './pulse-core.mjs';
+import {codes,slots,makeDay,pulseResult,pulseScenario,frame} from './pulse-core.mjs';
 import {history,dailyQuotes,pool,live,checkParents} from './pulse-feed.mjs';
 const src=p=>readFile(new URL('./'+p,import.meta.url),'utf8');
 const seed=JSON.parse(await src('pulse-seed.json'));
@@ -27,7 +27,11 @@ export function validatePulse(b,nav){
    assert(codes.includes(x.code)&&slots.includes(x.from)&&slots.includes(x.time)&&x.time>=x.from);
    assert(!ids.has(x.code+x.time));ids.add(x.code+x.time);
    assert(positive(x.cost)&&positive(x.qty)&&x.peak>3&&Number.isInteger(x.bars)&&x.bars>0);
-   if(events===d.calibrated)assert(positive(x.altQty)&&x.altQty>=x.qty);
+   if(events===d.calibrated){
+    assert(positive(x.altQty)&&x.altQty>=x.qty&&positive(x.signalCost)&&positive(x.signalQty));
+    if(d.date<='2026-12-21')assert(positive(x.fitCost)&&positive(x.fitQty)&&x.outside>=0&&x.outside<x.fitCost);
+    else assert(x.fitCost==null&&x.fitQty==null&&x.outside==null);
+   }
    }
   }
  }
@@ -56,8 +60,8 @@ async function previous(prior,site,nav){
  assert(/^[a-f0-9]{64}$/.test(prior.pulseHash));
  // The new seed contains the identical legacy events plus a separately
  // calibrated series. Replay any later sessions from market data on migration.
- if(!prior.pulseSchema)return validatePulse(seed,nav);
- assert.equal(prior.pulseSchema,2);
+ if(!prior.pulseSchema||prior.pulseSchema===2)return validatePulse(seed,nav);
+ assert.equal(prior.pulseSchema,3);
  if(prior.pulseThrough===last(seed)&&prior.pulseHash===digest(JSON.stringify(seed)))return validatePulse(seed,nav);
  const res=await fetch(site+'etf/pulse.json?v='+prior.pulseHash,{signal:AbortSignal.timeout(18000)});
  assert(res.ok);
@@ -74,7 +78,7 @@ export async function addPulse(profit,prior,site,current){
  try{archive=await extendPulse(old,nav)}catch{console.warn('ETF pulse: no new verified close')}
  const raw=JSON.stringify(archive);
  assert(!prior?.pulseThrough||last(archive)>=prior.pulseThrough,'Pulse archive regression');
- current.pulseSchema=2;
+ current.pulseSchema=3;
  current.pulseHash=digest(raw);
  current.pulseThrough=last(archive);
  const stamp=frame();
@@ -89,7 +93,7 @@ export async function addPulse(profit,prior,site,current){
  const [body,draw]=panel.split('<!-- PULSE SCRIPT -->'),[navBar,js]=client.split('<!-- PULSE CLIENT -->');
  const marker='<!-- PULSE VIEW -->',hook='renderFlow();renderProfit();';
  assert(profit.html.includes(marker)&&profit.html.includes(hook)&&js&&draw);
- const inject=[pulseResult.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest))].join('\n');
+ const inject=[pulseResult.toString(),pulseScenario.toString(),draw,js.replace('/*CLOSED*/',()=>raw).replace('/*CURRENT*/',()=>JSON.stringify(latest))].join('\n');
  const html=profit.html.replace(marker,()=>navBar+body)
   .replace('const renderProfit=(()=>{',()=>inject+'\nconst renderProfit=(()=>{')
   .replace(hook,hook+'renderPulse();');

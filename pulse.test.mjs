@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {codes,slots,frame,scan,makeDay,pulseResult,confirmZeroSlots} from './pulse-core.mjs';
+import {codes,slots,frame,scan,makeDay,pulseResult,pulseScenario,confirmZeroSlots} from './pulse-core.mjs';
 import {live} from './pulse-feed.mjs';
 import {validatePulse,extendPulse} from './pulse.mjs';
 const file=s=>JSON.parse(readFileSync(new URL(s,import.meta.url)));
@@ -97,4 +97,50 @@ test('calibration improves the three headline absolute errors but not daily chec
  assert.equal(b.rate.toFixed(4),'0.7563');assert.equal(summary(calib(true)).rate.toFixed(4),'0.8709');
  const early=s=>summary(s,'2026-11-26').pnl/1e8;
  assert(Math.abs(early(calib(false))+171)>Math.abs(early(seed)+171));
+});
+test('same-day reconstruction retains 203 triggers and improves both November checks and all twelve group errors',()=>{
+ const roster=codes.map(c=>[c]),cut='2026-12-21';
+ const old=pulseScenario(seed,'high'),fit=pulseScenario(seed,'replay'),signal=pulseScenario(seed,'signal');
+ const result=(b,t=cut)=>pulseResult(b,roster,t);
+ const pnl=(b,t)=>result(b,t).pnl/1e8;
+ const before=result(old),after=result(fit);
+ const times=r=>r.events.map(e=>[e.code,e.date,e.from,e.time,e.bars]);
+ assert.deepEqual(times(before),times(after));
+ assert.deepEqual(times(before),times(result(signal)));
+ assert.equal(after.count,203);
+ assert.equal((after.cost/1e8).toFixed(2),'6208.60');
+ assert.equal(after.rate.toFixed(4),'0.7532');
+ assert.equal(result(signal).rate.toFixed(4),'0.7548');
+ assert.equal((result(signal).cost/1e8).toFixed(2),'6208.62');
+ assert.equal((100*after.events.reduce((s,e)=>s+e.outside,0)/after.cost).toFixed(2),'17.95');
+ assert.equal(result(fit,'2026-11-26').rate.toFixed(2),'-3.61');
+ for(const b of [fit,signal]){
+  const a=pnl(b,'2026-11-26'),delta=pnl(b,'2026-11-27')-a;
+  assert(Math.abs(a+171)<41.61&&Math.abs(delta-260)<84.90);
+  if(b===fit){assert.equal(a.toFixed(2),'-170.96');assert.equal(delta.toFixed(2),'283.04')}
+ }
+ const groups=[['510300 510310 510330 159919 515330',52.3,-.70],['510500 159922',10.7,4.26],['512100 159845 560010 159629 159633',8.3,3.70],['588000 588080',11,2.27],['510050',9.6,.30],['159915 159952 159949',5.6,2.09]];
+ for(const [list,w,r] of groups){
+  const group=b=>pulseResult(b,list.split(' ').map(c=>[c]),cut);
+  assert(Math.abs(group(fit).rate-r)<Math.abs(group(old).rate-r));
+  assert(Math.abs(group(fit).cost/after.cost*100-w)<Math.abs(group(old).cost/before.cost*100-w));
+ }
+});
+test('new pulses use only completed signals, with no future allocation or duplicate purchases',()=>{
+ const rows=normal.slice();for(let i=5;i<12;i++)rows[i]=bar(slots[i],300000000);
+ const a=makeDay(date,{...all,[codes[0]]:rows},slots[6]);
+ const b=makeDay(date,{...all,[codes[0]]:rows},slots[11]);
+ for(const d of [a,b]){
+  const book={...seed,days:seed.days.concat(d)};
+  const live=pulseScenario(book,'replay').days.at(-1).events;
+  assert.deepEqual(live,pulseScenario(book,'signal').days.at(-1).events);
+  assert.equal(live.length,1);
+  assert(live[0].qty<=live[0].bars*300000000);
+  assert(!live[0].retrospective);
+ }
+ const changed=rows.slice();changed[8]=bar(slots[8],200000000);
+ assert.deepEqual(a,makeDay(date,{...all,[codes[0]]:changed},slots[6]));
+ const bad=structuredClone(seed);delete bad.days[0].calibrated[0].fitCost;
+ assert.throws(()=>pulseScenario(bad,'replay'),/missing historical/);
+ assert.throws(()=>validatePulse(bad,nav));
 });

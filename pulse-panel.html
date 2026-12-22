@@ -224,7 +224,7 @@ function drawPulse(book,roster,until,message){
  $('pulseEventBody').innerHTML=trades.map(e=>'<tr>'+nameCell(e)+'<td>'+esc(e.date)+'</td><td>'+slot(e)+'</td>'+
   '<td>'+price(e.buy)+'</td><td>'+price(e.avg)+'</td><td>'+yi(e.cost)+'</td><td>'+yi(e.qty)+'</td>'+
   '<td>'+(Number.isFinite(e.peak)?fmt(e.peak)+'×':'—')+'</td><td>'+fmt(e.bars,0)+'</td></tr>').join('');
- $('pulseEventNote').textContent=trades.length?'按时间倒序显示。本笔后均价按单只 ETF 从起算日累计计算，点击名称可筛选该基金。':'所选范围内没有记录到满足条件的脉冲。';
+ $('pulseEventNote').textContent=book.replay?'时段只标记触发信号。视频期投入按同一 ETF 当日成交就近分配，包含信号段外成交。均价按信号顺序累计，明细可导出。':trades.length?'按时间倒序显示。本笔后均价按单只 ETF 从起算日累计计算，点击名称可筛选该基金。':'所选范围内没有记录到满足条件的脉冲。';
  sorter.onchange=()=>{rows();$('pulseGrid').scrollTop=0};
  rows();
  function exportCsv(kind,lines){
@@ -235,15 +235,15 @@ function drawPulse(book,roster,until,message){
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
  }
  const dec=(v,n=2)=>Number.isFinite(v)?v.toFixed(n):'';
- const note=book.label+'，无法确认国家队实际成交';
+ const note=book.label+(book.replay?'，至12月21日为同日事后拟合（含信号前成交），此后仅异常段':'')+'，无法确认国家队实际成交';
  const label=end.date+' '+end.asOf;
  $('pulseExport').onclick=()=>exportCsv('持仓成本',[
   ['起算日','截至北京时间','状态','基金代码','名称','指数','含息盈亏率','加权成本元','截止价元','估算投入元','含息盈亏元','现金分红元','模拟份额','脉冲次数','组合含息盈亏率','本基金数据质量','说明'],
   ...sorted().map(c=>[first,label,state,c.code,c.name,c.group,c.qty?pct(c.rate):'未建仓',dec(c.avg,6),dec(c.price,4),dec(c.cost),c.qty?dec(c.pnl):'',c.qty?dec(c.cash):'',dec(c.qty,4),c.count,pct(rate),byCode.get(c.code)?.join('，'),note])
  ]);
  $('pulseEventExport').onclick=()=>exportCsv('逐笔脉冲',[
-  ['交易日','开始时间','结束时间','基金代码','名称','指数','模拟买价元','本笔后加权成本元','估算投入元','模拟份额','最大倍数','异常段数','当日数据质量','截至北京时间','截至日状态','说明'],
-  ...trades.map(e=>[e.date,startTime(e),e.time,e.code,e.name,e.group,dec(e.buy,6),dec(e.avg,6),dec(e.cost),dec(e.qty,4),dec(e.peak,4),e.bars,issues.get(e.date+e.code),label,state,note])
+  ['交易日','信号开始时间','信号结束时间','基金代码','名称','指数','模拟买价元','本笔后加权成本元','估算投入元','模拟份额','最大倍数','异常段数','当日数据质量','截至北京时间','截至日状态','说明','信号段外分配元','估算口径'],
+  ...trades.map(e=>[e.date,startTime(e),e.time,e.code,e.name,e.group,dec(e.buy,6),dec(e.avg,6),dec(e.cost),dec(e.qty,4),dec(e.peak,4),e.bars,issues.get(e.date+e.code),label,state,note,dec(e.retrospective?e.outside:0),e.retrospective?'同日事后拟合':book.replay?'仅异常段续算':book.label])
  ]);
  const line=result.curve;
  const valid=line.map(([,v],i)=>Number.isFinite(v)?i:-1).filter(i=>i>=0);

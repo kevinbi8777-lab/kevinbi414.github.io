@@ -62,7 +62,16 @@ export function scan(code,date,rows,asOf='15:00',calibrated=false){
    // A high-price stress scenario, not an observed fill. Keep an alternative
    // quantity at (high + close)/2 to show sensitivity to execution assumptions.
    cluster.qty+=cost/(calibrated?h:px);
-   if(calibrated)cluster.altQty=(cluster.altQty||0)+cost/((h+p)/2);
+   if(calibrated){
+    const buy=(h+p)/2;
+    cluster.altQty=(cluster.altQty||0)+cost/buy;
+    // Penalize sustained ordinary activity. The ordinal includes this bar
+    // only, so later candles cannot change an earlier bar's attribution.
+    const normal=cluster.bars*mid/px/1e8;
+    const attributed=Math.min(q*buy,Math.max(.2*amount,amount-.1543*mid*normal**2));
+    cluster.signalCost=(cluster.signalCost||0)+attributed;
+    cluster.signalQty=(cluster.signalQty||0)+attributed/buy;
+   }
   }
   baseline.push(amount);
  }
@@ -96,6 +105,25 @@ export function makeDay(date,all,asOf='15:00',daily=null,parents={}){
  }
  for(const events of [day.events,day.calibrated])events.sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code));
  return day;
+}
+// Historical allocation is fitted only through the video close. Later events
+// use the causal signal rule and must not be affected by the fit.
+export function pulseScenario(book,choice){
+ const labels={legacy:'原版放量模拟',high:'视频校准 · 高成本',offer:'校准对照 · 高收均价',signal:'信号估算 · 仅异常段',replay:'视频回溯 · 同日分配'};
+ const label=labels[choice];
+ if(!label)throw Error('unknown pulse scenario');
+ if(choice==='legacy')return {...book,label};
+ const days=book.days.map(d=>({...d,events:d.calibrated.map(e=>{
+  if(choice==='high')return e;
+  if(choice==='offer')return {...e,qty:e.altQty};
+  if(choice==='replay'&&d.date<='2026-12-21'){
+   if(!(e.fitCost>0&&e.fitQty>0&&e.outside>=0&&e.outside<e.fitCost))throw Error('missing historical fit');
+   return {...e,cost:e.fitCost,qty:e.fitQty,retrospective:true};
+  }
+  if(!(e.signalCost>0&&e.signalQty>0))throw Error('missing signal estimate');
+  return {...e,cost:e.signalCost,qty:e.signalQty};
+ })}));
+ return {...book,days,label,replay:choice==='replay'};
 }
 // Daily settlement and browser use the same calculation. Dividend units are
 // ten-thousandths of a yuan, credited to shares held at the previous close.

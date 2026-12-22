@@ -72,7 +72,7 @@ function makeEtf(html,e){
  html=section(html,'async function readPublishedOnce()','</script>',"$('intraday').onclick=()=>window.location.reload();\n");
  // Only the ETF view may load the derived same-origin archive and the fixed
  // live pulse endpoint. Reject any other newly introduced network code.
- const etfReload=reload.replace('Date.now()', "Date.now()+($('pnPulse').hidden?'':$('pulseModel').value==='high'?($('pulseEnd').value==='2026-12-21'?'#pulse-video':'#pulse-high'):$('pulseModel').value==='offer'?'#pulse-offer':'#pulse')");
+ const etfReload=reload.replace('Date.now()', "Date.now()+($('pnPulse').hidden?'':({replay:$('pulseEnd').value==='2026-12-21'?'#pulse-video':'#pulse-track',high:$('pulseEnd').value==='2026-12-21'?'#pulse-high-cut':'#pulse-high',signal:$('pulseEnd').value==='2026-12-21'?'#pulse-signal-cut':'#pulse-signal',offer:'#pulse-offer'}[$('pulseModel').value]||'#pulse'))");
  return secure(html.replaceAll('window.location.reload()',etfReload),true);
 }
 // Daily returns commonly come from two integer prices. Store a small price
