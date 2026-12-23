@@ -10,6 +10,7 @@ import {join} from 'node:path';
 import {withFlow} from './flows.mjs';
 import {addProfit} from './profit.mjs';
 import {addPulse} from './pulse.mjs';
+import {enhanceQuotes} from './radar-refresh.mjs';
 import {alignRadar} from './radar-windows.mjs';
 import {yangpuPages} from './yangpu.mjs';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
@@ -57,13 +58,14 @@ export function check(e,r,last){
 }
 const reload="location.protocol==='file:'?location.reload():location.replace(location.pathname+'?v='+Date.now())";
 const policy='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src \'self\' data: blob:; font-src data:; manifest-src \'self\'; base-uri \'none\'; form-action \'none\'; connect-src \'none\'">';
-function secure(html,allowPulse=false){
+function secure(html,allowPulse=false,radar=false){
  assert(!html.includes('type="password"'));
  const requests=html.match(/\bfetch\s*\(/g)||[];
- assert.equal(requests.length,allowPulse?2:0,'Unexpected online dependency');
+ assert.equal(requests.length,allowPulse?2:radar?1:0,'Unexpected online dependency');
  assert(!html.includes('chatgpt.site'));
  if(allowPulse)assert(html.includes("fetch('../release.json?v='+Date.now()"),'Expected the fixed settlement refresh endpoint');
- const csp=allowPulse?policy.replace("connect-src 'none'", "connect-src 'self' https://kevin-etf-pulse.vercel.app/api/pulse https://kevin-etf-pulse.vercel.app/api/minute"):policy;
+ if(radar)assert(html.includes("new URL('https://kevin-radar-gate.netlify.app/quotes/radar')") && !allowPulse);
+ const csp=radar?policy.replace("connect-src 'none'","connect-src https://kevin-radar-gate.netlify.app/quotes/radar"):allowPulse?policy.replace("connect-src 'none'", "connect-src 'self' https://kevin-etf-pulse.vercel.app/api/pulse https://kevin-etf-pulse.vercel.app/api/minute"):policy;
  return html.replace(/<head\b[^>]*>/i,m=>m+csp);
 }
 function makeEtf(html,e){
@@ -115,7 +117,7 @@ function packMarket(r){
  assert.deepStrictEqual(unpackMarket(JSON.parse(encoded)),r,'Round-trip mismatch');
  return encoded;
 }
-function makeRadar(page,s,r,notices){
+export function makeRadar(page,s,r,notices){
  text(page,'异动查查');text(s,'function decodeRadar');
  page=section(page,'<section class="share" id="connect"','<footer class="credit">');
  page=section(page,'<button class="link" id="data-setup-link"','<div id="radar-app">','</div>\n');
@@ -130,13 +132,13 @@ function makeRadar(page,s,r,notices){
  s=section(s,'async function restoreOnOpen()', 'void readShared();\nvoid restoreOnOpen();').replace('void restoreOnOpen();','');
  s=section(s,"  const r=await fetch('/public-notices'",'}catch', '  const published='+serialize(notices)+'; if(!published?.list?.length)throw Error();draw(published);\n');
  s=s.slice(0,text(s,"(async()=>{\n const panel=document.getElementById('published-forecast')"));
- s=alignRadar(s);
+ s=enhanceQuotes(alignRadar(s),'pages');
  s=s.replaceAll('window.location.reload()',reload);
  assert(!s.includes('</script>'));
  const db='<script type="application/json" id="published-db">'+packMarket({...r,refreshDue:false})+'</script>';
  page=page.replace('<script src="/app.js" defer></script>',()=>db+'<script>\n'+unpackMarket.toString()+'\n'+s+'\n</script>');
  assert(page.includes('id="published-db"'));
- return secure(page);
+ return secure(page,false,true);
 }
 async function previous(){
  if(!process.env.GITHUB_ACTIONS)return null;
@@ -154,7 +156,7 @@ async function build(){
   console.warn('Update request timed out. Verify the last committed snapshot for each page.');
   return null;
  });
- const [home,etf,radar,app,e,r,notices]=await Promise.all([get('/'),get('/etf/'),get('/radar/'),get('/app.js'),json('/api/public-snapshot'),json('/radar/latest'),json('/public-notices').catch(()=>null)]);
+ const [home,etf,radar,app,e,r,notices]=await Promise.all([get('/'),get('/etf/'),get('/radar/'),get('/app.js?format=source'),json('/api/public-snapshot'),json('/radar/latest'),json('/public-notices').catch(()=>null)]);
  const current=check(e,r,prior);
  if(result?.[0]?.latest)assert(current.etf>=result[0].latest);
  if(result?.[1]?.asOf)assert(current.radar>=result[1].asOf);
