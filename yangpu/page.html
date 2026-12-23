@@ -217,7 +217,7 @@ figure,section,details{scroll-margin-top:82px}
  </div>
 </header>
 <main>
- <div id="refreshState" role="status" aria-live="polite"></div><div class="note">以下是独立模型的盘后估算，仓位标签仅供复盘。<button id="details">查看指标说明</button></div>
+ <div id="refreshState" role="status" aria-live="polite"></div><div class="note">正式数据盘后更新，盘中试算仅供参考。<button id="details">查看指标说明</button></div>
  <div id="preview" hidden></div><section class="frame overview" aria-label="交易日查询">
   <div class="filters">
    <div class="controls">
@@ -244,7 +244,7 @@ figure,section,details{scroll-margin-top:82px}
   <p><b>短期与中期</b>　金银指和中期趋势是模型对市场状态的估计。点击交易日或图表，查看当日指标。图中竖虚线标记所选交易日。</p>
   <p><b>阴阳谱</b>　阳谱反映近期走强股票的比例。金指阶段绘制阳谱，银指阶段绘制阴谱。上涨占比按上涨家数除以上涨与下跌家数之和计算。</p>
   <p><b>仓位与市场数据</b>　仓位标签由模型估算，不代表实际持仓。星号表示根据非 ST 股票收盘价估算的最高连板数。融资净买入单位为亿元，未取得的数据标为待公布。</p>
-  <p><b>更新时间</b>　交易日盘后发布。点击刷新可获取最新已发布的数据。页面顶部标明数据截止日。</p>
+  <p><b>更新时间</b>　交易时段和收盘待核期间，前台页面每分钟检查一次，切回页面或点击刷新也会检查。行情可能延迟，试算时间以实际报价为准。正式结果盘后发布，试算不写入历史。</p>
  </details>
  <footer>作者 Kevin　沪深 A 股日线 · 腾讯行情、东方财富、新浪财经、搜狐证券</footer>
  <noscript>请用支持 JavaScript 的浏览器打开。</noscript>
@@ -568,56 +568,122 @@ $('#layout').onclick=()=>{wide=!wide;layout();window.scrollTo(0,0)};
 $('#sheet').onclick=e=>{
  const td=e.target.closest('[data-i]');if(td)selectDay(+td.dataset.i);
 };
-for(const r of [...data.rows].reverse()){
- const opt=el('option');opt.textContent=opt.value=r.date;$('#date').append(opt);
+function dateChoices(){
+ $('#date').replaceChildren(...[...data.rows].reverse().map(r=>{
+   const opt=el('option');opt.textContent=opt.value=r.date;return opt;
+ }));
 }
+dateChoices();
 $('#date').onchange=e=>selectDay(data.rows.findIndex(r=>r.date===e.target.value));
 $('#prev').onclick=()=>selectDay(selected-1);
 $('#next').onclick=()=>selectDay(selected+1);
 $('#latest').onclick=()=>selectDay(count-1);
+
 (function refreshControl(data){
-  const $=s=>document.querySelector(s), state=$('#refreshState'), btn=$('#refresh');
-  const trial=data.trial, q=new URL(location.href).searchParams;
+  const state=$('#refreshState'),btn=$('#refresh'),panel=$('#preview');
+  const backup=!!data.publishedAt;
   const cn=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
-  const label=trial?(trial.phase==='intraday'?'盘中试算':'收盘试算，待核对'):'';
-  const close=data.latest;
-  $('.status').textContent='正式收盘日 '+close;
-  if(trial){
-    const row=trial.row, panel=$('#preview'), title=document.createElement('strong');
-    title.textContent=label+' · '+trial.stamp+'（北京）';
-    const list=document.createElement('dl');list.className='summary';
+  const today=()=>cn(Date.now()).slice(0,10);
+  const active=()=>{
+    const clock=cn(Date.now()),hh=clock.slice(11,16);
+    return ![0,6].includes(new Date(clock.slice(0,10)).getUTCDay()) &&
+      ((hh>='09:30' && hh<='11:31') || (hh>='13:00' && hh<='15:10') ||
+       (hh>'15:10' && hh<='18:45' && data.latest<clock.slice(0,10)));
+  };
+  function describe(message='',failed=false){
+    const trial=data.trial;
+    const words=[];
+    if(data.notice)words.push(data.notice);
+    if(message)words.push(message);
+    words.push(data.checkedAt?'云端核对 '+cn(data.checkedAt)+'（北京）':'快照生成 '+cn(data.publishedAt)+'（北京）');
+    if(active())words.push('前台每分钟检查');
+    if(data.waiting)words.push('当日试算待核，保留正式收盘结果');
+    if(trial){
+      const age=Date.now()-Date.parse(trial.stamp.replace(' ','T')+':00+08:00');
+      if(trial.delayed || (trial.phase==='intraday' && age>180000 && !(trial.stamp.endsWith('11:30')&&age<=5580000))){
+        words.push('行情有延迟，请留意试算时间');failed=true;
+      }
+    }
+    state.className=failed || data.notice || data.waiting?'warn':'';
+    state.textContent=words.join(' · ');
+    $('.status').textContent='正式收盘日 '+data.latest;
+  }
+  function preview(){
+    const trial=data.trial;
+    panel.replaceChildren();panel.hidden=!trial;
+    if(!trial)return;
+    const row=trial.row,title=el('strong'),list=el('dl'),desc=el('p');
+    title.textContent=(trial.phase==='intraday'?'盘中试算':'收盘试算，待核对')+' · '+trial.stamp+'（北京）';
+    list.className='summary';
     for(const [name,value] of [['短期金银指',row.signal],['中期趋势',row.trend],['阳谱 / 阴谱',row.yang.toFixed(2)+' / '+row.yin.toFixed(2)],['仓位标签估算',row.position+'%']]){
-      const group=document.createElement('div'),k=document.createElement('dt'),v=document.createElement('dd');
+      const group=el('div'),k=el('dt'),v=el('dd');
       k.textContent=name;v.textContent=value;group.append(k,v);list.append(group);
     }
-    const desc=document.createElement('p');
     desc.textContent='参与模型 '+row.valid+' 只 · 上涨 '+row.up+' 只 · 下跌 '+row.down+' 只。试算会随行情变化，下方历史仅列正式收盘结果。';
-    panel.append(title,list,desc);panel.hidden=false;
+    panel.append(title,list,desc);
   }
-  const key='yangpu:kv2:'+location.pathname;
-  const token=data.revision;
-  let previous=null;
-  try{previous=sessionStorage.getItem(key);sessionStorage.removeItem(key)}catch{}
-  const manual=/^\d{13}$/.test(q.get('t')||'');
-  const status=[];
-  if(data.notice){state.className='warn';status.push(data.notice)}
-  if(manual && previous && !data.notice){
-    status.push(previous===token?'暂无新数据':'数据已更新');
+  const valid=r=>r?.modelId==='KV-2' && /^20\d\d-\d\d-\d\d$/.test(r.date) &&
+    /^(处于|触发)[金银]指$/.test(r.signal) && /^(处于|进入)[多空]头$/.test(r.trend) &&
+    r.gold===r.signal.endsWith('金指') && r.bull===r.trend.endsWith('多头') &&
+    ['valid','active','up','down','yang','yin','plot','position','breadth'].every(k=>Number.isFinite(r[k])) &&
+    ['high','margin','upLimit','downLimit'].every(k=>r[k]===null||Number.isFinite(r[k])) &&
+    r.valid>0 && r.valid<=r.active && r.up+r.down>0 && r.up+r.down<=r.active &&
+    r.yang>=0 && r.yang<=100 && r.position>=0 && r.position<=100 && r.plot===(r.gold?r.yang:r.yin);
+  function accept(next){
+    const t=next.trial;
+    if(next.version!=='KV-2'|| !Number.isFinite(next.checkedAt) || next.checkedAt<(data.checkedAt||0) ||
+      !Array.isArray(next.rows) || next.rows.length!==count || next.latest<data.latest || next.latest>today() ||
+      next.rows[count-1].date!==next.latest || !next.rows.every((r,i)=>valid(r) && (!i||r.date>next.rows[i-1].date)) ||
+      !/^[0-9a-f]{20}$/.test(next.revision) || (next.notice && next.latest===data.latest))return false;
+    if(t && (!valid(t.row) || t.row.date!==today() || t.row.date<=next.latest || t.stamp.slice(0,10)!==t.row.date ||
+        !/^20\d\d-\d\d-\d\d \d\d:\d\d$/.test(t.stamp) || t.phase!==(t.stamp.endsWith('15:00')?'close-preview':'intraday')))return false;
+    if(data.trial && data.trial.row.date===today() && next.latest<data.trial.row.date &&
+      (!t || t.stamp<data.trial.stamp))return false;
+    const changed=data.revision!==next.revision;
+    const formal=JSON.stringify(data.rows)!==JSON.stringify(next.rows);
+    const day=selected===count-1?next.latest:data.rows[selected].date;
+    delete data.trial;delete data.waiting;
+    Object.assign(data,next);
+    if(changed)preview();
+    if(formal){
+      const pos=data.rows.findIndex(r=>r.date===day);
+      selected=pos<0?0:pos;
+      dateChoices();paint();
+    }
+    describe(changed?'数据已更新':'暂无新数据');
+    return true;
   }
-  if(data.checkedAt)status.push('云端核对 '+cn(data.checkedAt)+'（北京）');
-  else status.push('快照生成 '+cn(data.publishedAt)+'（北京）');
-  if(data.waiting)status.push('暂无可核验的当日试算，保留正式收盘结果');
-  if(trial?.delayed)status.push('行情有延迟，请留意试算时间');
-  state.textContent=status.join(' · ');
-  const reset=()=>{btn.disabled=false;btn.textContent='刷新数据'};
-  btn.onclick=()=>{
-    if(btn.disabled)return;
-    btn.disabled=true;btn.textContent='正在核对…';
-    try{sessionStorage.setItem(key,token)}catch{}
-    const url=new URL(location.href);url.search='?t='+Date.now();url.hash='';
-    location.replace(url.href);
-  };
-  window.addEventListener('pageshow',reset);
+  let busy=false,lastStart=0;
+  async function refresh(manual=false){
+    if(document.hidden || !document.body || busy || (!manual && Date.now()-lastStart<1500))return;
+    busy=true;lastStart=Date.now();
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),28500);
+    btn.disabled=true;
+    if(manual)btn.textContent='正在核对…';
+    try{
+      // Members only use their own authorized route. The public backup never sends cookies.
+      const url=backup?new URL('https://kevin-radar-gate.netlify.app/yangpu'):new URL(location.pathname,location.origin);
+      url.searchParams.set('format','json');
+      url.searchParams.set('t',Date.now());
+      const response=await fetch(url,{cache:'no-store',credentials:backup?'omit':'same-origin',redirect:'error',signal:controller.signal});
+      if(!response.ok || !/^application\/json\b/i.test(response.headers.get('content-type')||''))throw Error();
+      const raw=await response.text();
+      if(!document.body || document.hidden)return;
+      if(raw.length>64000 || !accept(JSON.parse(raw)))throw Error();
+    }catch{
+      if(document.body)describe('本次未取得可核验的新结果，保留上次数据',true);
+    }finally{
+      clearTimeout(timer);busy=false;
+      btn.disabled=false;btn.textContent='刷新数据';
+    }
+  }
+  preview();describe();
+  btn.onclick=()=>refresh(true);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});
+  window.addEventListener('pageshow',e=>{if(e.persisted)void refresh()});
+  window.addEventListener('online',()=>void refresh());
+  setInterval(()=>{if(active() && !document.hidden)void refresh()},60000);
+  if(backup || (active() && (data.waiting||data.trial?.delayed)))void refresh();
 })(data);
 $('#days').textContent='近 '+count+' 个交易日 · 左右滑动查看';
 window.addEventListener('resize',layout);

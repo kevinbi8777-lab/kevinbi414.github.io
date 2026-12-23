@@ -83,6 +83,7 @@
 const renderPulse=(()=>{
  let fresh=/*FULL*/,fast=/*FAST*/;
  const minuteApi="https://kevin-etf-pulse.vercel.app/api/minute";
+ const minuteRelay="https://kevin-radar-gate.netlify.app/quotes/etf-minute";
  let archive=/*CLOSED*/,quote=/*CURRENT*/;
  const api='https://kevin-etf-pulse.vercel.app/api/pulse',rosterCodes=archive.codes;
  const endSelect=$('pulseEnd'),refresh=$('pulseUpdate');
@@ -270,6 +271,14 @@ const renderPulse=(()=>{
   }finally{clearTimeout(timer)}
  }
  let minuteRun=false,minuteLast=0,minuteNotice='';
+ async function currentMinute(){
+  // The member renderer replaces both endpoints with its protected route.
+  try{return await read(minuteApi,minuteApi===minuteRelay?32000:15500)}
+  catch(e){
+   if(minuteApi===minuteRelay)throw e;
+   return read(minuteRelay,24500);
+  }
+ }
  const lastMinute=()=>fresh.pending?.at(-1)?.date||fresh.days.at(-1).date;
  const minuteBook=()=>{
   const days=fresh.days.concat(fresh.pending||[]);
@@ -309,18 +318,19 @@ const renderPulse=(()=>{
   if(minuteRun||document.hidden||!/^https?:$/.test(location.protocol))return;
   const now=asDate(),today=now.slice(0,10),clock=now.slice(11,16),weekday=new Date(now).getUTCDay();
   const query=weekday>0&&weekday<6&&clock>='09:31'&&today>fresh.days.at(-1).date;
-  const market=query&&((clock<='11:32')||(clock>='13:01'&&clock<='15:03'));
+  const market=query&&((clock<='11:32')||(clock>='13:01'&&clock<='15:10'));
   if(!force&&Date.now()-minuteLast<(market?55000:query?300000:1800000))return;
   minuteRun=true;minuteLast=Date.now();refresh.disabled=true;refresh.textContent='更新中…';
   try{
    const [history,live]=await Promise.allSettled([
-    read('./minute.json?v='+Date.now(),12000),query?read(minuteApi,43000):Promise.resolve(null)
+    read('./minute.json?v='+Date.now(),12000),query?currentMinute():Promise.resolve(null)
    ]);
    let failed=history.status!=='fulfilled';
    if(!failed)mergeFull(history.value,today);
    failed=failed||live.status==='rejected';
    const last=lastMinute();
-   if(fresh.pending?.at(-1)?.date===today&&live.value?.day?.date===today){
+   const paired=live.value?.source==='tencent-paired-minute';
+   if(!paired&&fresh.pending?.at(-1)?.date===today&&live.value?.day?.date===today){
     const d=live.value.day;
     if(!d.marketChecked||d.asOf!=='15:00'||d.priorDate!==fresh.pending?.at(-1)?.priorDate||
      JSON.stringify(d.close)!==JSON.stringify(fresh.pending.at(-1).close)||
@@ -335,14 +345,16 @@ const renderPulse=(()=>{
     }
     if(d&&d.date>last){
      checkFull(d,last,today,false);
-     if(!fast||d.date+d.asOf>=fast.date+fast.asOf)fast=d;
+     const newer=!fast||d.date+d.asOf>fast.date+fast.asOf;
+     if(newer||(!paired&&d.date+d.asOf===fast.date+fast.asOf))fast={...d,paired};
     }
    }
    const tip=minuteBook().days.at(-1);
    const due=clock>'15:00'?'15:00':clock>'11:30'&&clock<'13:01'?'11:30':clock;
-   const lag=Date.parse(today+'T'+due+':00Z')-Date.parse(today+'T'+tip.asOf+':00Z');
-   const delayed=query&&(tip.date<today||(clock>='15:02'?tip.asOf<'15:00':lag>2*60000));
-   minuteNotice=failed||delayed?'暂未取得完整新行情，保留最近可用记录。':'北京 '+asDate().slice(11,16)+' 已检查 · 盘中每分钟检查已结束的一分钟行情。';
+   const lag=Date.parse(today+'T'+due+':00Z')-Date.parse(tip.date+'T'+tip.asOf+':00Z');
+   const delayed=query&&(tip.date<today||(clock>='15:02'?tip.asOf<'15:00':lag>3*60000));
+   const label=tip.paired?'腾讯备用分钟行情 · 暂估':live.value?.source==='published-close'?'已核收盘快照':'盘中每分钟检查已完成行情';
+   minuteNotice='北京 '+asDate().slice(11,16)+' 已检查 · '+label+'。'+(delayed?'行情可能延迟，保留最近可用记录。':failed?'部分数据源未更新，保留最近可用记录。':'');
   }catch{minuteNotice='行情不完整或交易日不连续，保留最近可用记录。'}
   finally{
    minuteRun=false;refresh.disabled=running;refresh.textContent=running?'更新中…':'更新估算';
@@ -390,7 +402,14 @@ const renderPulse=(()=>{
   void pullFull(false);
   if(scenario.value!=='full')void pull();
  };
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+ function resume(){
+  if(document.hidden||!refresh.isConnected)return;
+  if(Date.now()-minuteLast>1500)void pullFull(true);
+  if(scenario.value!=='full'&&Date.now()-lastPull>1500)void pull(true);
+ }
+ document.addEventListener('visibilitychange',resume);
+ window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
+ window.addEventListener('online',resume);
  setInterval(poll,60000);
  setTimeout(poll,0);
  $('reviewData').addEventListener('toggle',()=>{if($('reviewData').open)compare()});

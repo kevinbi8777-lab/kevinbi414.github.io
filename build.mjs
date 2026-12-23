@@ -65,7 +65,7 @@ function secure(html,allowPulse=false,radar=false){
  assert(!html.includes('chatgpt.site'));
  if(allowPulse)assert(html.includes("fetch('../release.json?v='+Date.now()"),'Expected the fixed settlement refresh endpoint');
  if(radar)assert(html.includes("new URL('https://kevin-radar-gate.netlify.app/quotes/radar')") && !allowPulse);
- const csp=radar?policy.replace("connect-src 'none'","connect-src https://kevin-radar-gate.netlify.app/quotes/radar"):allowPulse?policy.replace("connect-src 'none'", "connect-src 'self' https://kevin-etf-pulse.vercel.app/api/pulse https://kevin-etf-pulse.vercel.app/api/minute"):policy;
+ const csp=radar?policy.replace("connect-src 'none'","connect-src https://kevin-radar-gate.netlify.app/quotes/radar"):allowPulse?policy.replace("connect-src 'none'", "connect-src 'self' https://kevin-etf-pulse.vercel.app/api/pulse https://kevin-etf-pulse.vercel.app/api/minute https://kevin-radar-gate.netlify.app/quotes/etf-minute"):policy;
  return html.replace(/<head\b[^>]*>/i,m=>m+csp);
 }
 function makeEtf(html,e){
@@ -141,8 +141,8 @@ export function makeRadar(page,s,r,notices){
  return secure(page,false,true);
 }
 async function previous(){
- if(!process.env.GITHUB_ACTIONS)return null;
- assert.equal(process.env.GITHUB_REPOSITORY?.toLowerCase(),owner+'/'+project);
+ if(process.env.GITHUB_ACTIONS)assert.equal(process.env.GITHUB_REPOSITORY?.toLowerCase(),owner+'/'+project);
+ else if(!process.argv.includes('--read-only'))return null;
  const {stdout}=await run('curl',['-sS','--compressed','--retry','2','--connect-timeout','10','--max-time','25','-w','%{http_code}',site+'release.json?ts='+Date.now()],{windowsHide:true});
  if(stdout.endsWith('404'))return null;
  assert(stdout.endsWith('200'),'Cannot validate previous release');

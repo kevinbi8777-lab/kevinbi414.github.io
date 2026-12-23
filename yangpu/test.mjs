@@ -58,7 +58,8 @@ test('same-day correction allowed and no private fields inserted in HTML or JSON
   assert(!/KV-1\b|data\.previous|"previous"\s*:|id="toggle"/.test(html+raw));
   assert.equal(JSON.parse(raw).rows.at(-1).margin,5.12);
   assert(!/example\.invalid|__YANG_DATA__|\.vercel\.app|<script\s+src=/i.test(html+raw));
-  assert(html.includes("connect-src 'none'"));
+  assert(html.includes('connect-src https://kevin-radar-gate.netlify.app;'));
+  assert(html.includes("credentials:backup?'omit':'same-origin'"));
   assert((await yangpuPages(site,mock(null,null)))['yangpu/index.html'].includes('保留 '+seed.latest+' 的已核快照'));
 });
 test('an intraday preview is isolated and never added to the close record',async()=>{
@@ -70,6 +71,7 @@ test('an intraday preview is isolated and never added to the close record',async
     const page=fn=>yangpuPages(site,mock(null,kv2),{dynamic:true,estimate:fn});
     const rendered=x=>JSON.parse(x['yangpu/index.html'].match(/const data=(\{.*\});/)[1]);
     const success=await page(estimate);
+    assert(success['yangpu/index.html'].includes("connect-src 'self';"));
     const result=rendered(success);
     assert.equal(result.trial.row.date,'2026-12-23');
     assert(!('privateExample' in result.trial.row));

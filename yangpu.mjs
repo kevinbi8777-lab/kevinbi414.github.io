@@ -1,4 +1,4 @@
-// The browser gets a complete offline document. Only the build reads the public feed.
+// The build retains a complete close-only fallback. Both web pages check the live KV-2 projection.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -66,30 +66,37 @@ export async function latest(site,read=request) {
   return {data:best,notice};
 }
 
-export async function yangpuPages(site,read=request,options={}) {
-  const [{data,notice},raw,quote]=await Promise.all([latest(site,read),file('page.html'),options.quote]);
-  let template=raw;
-  assert(!/KV-1\b|#toggle|data\.previous|id="toggle"/.test(template) && template.includes('id="refreshState"'));
-  if(options.dynamic)template=template.replace('以下是独立模型的盘后估算，仓位标签仅供复盘。','正式数据盘后更新，盘中试算仅供参考。')
-    .replace('点击刷新可获取最新已发布的数据。页面顶部标明数据截止日。','点击刷新会核对云端收盘数据，并在行情齐备时试算当日指标。盘中试算和收盘待核结果均不写入历史。');
-  const marker='__YANG_DATA__';
-  assert(template.split(marker).length===2 && template.includes('const data='+marker+';'));
-  assert(template.includes("connect-src 'none'") && !/<script\b[^>]*\bsrc\s*=|\.vercel\.app|127\.0\.0\.1|localhost/i.test(template));
+export async function yangpuResult(site,read=request,options={}) {
+  const {data,notice}=await latest(site,read);
+  const needsTrial=options.estimate && options.dynamic && !notice &&
+    data.latest<new Date(Date.now()+28800000).toISOString().slice(0,10);
+  const quote=needsTrial ? await (typeof options.quote==='function'?options.quote():options.quote) : null;
   const now=Date.now();
   const render={...data,notice,...(options.dynamic?{checkedAt:now}:{publishedAt:now})};
-  if(options.estimate && options.dynamic && !notice && data.latest<new Date(now+28800000).toISOString().slice(0,10)){
+  if(needsTrial){
     try{
       const {stamp,phase,baseDate,row}=options.estimate(quote,data,now);
       assert(baseDate===data.latest && row.date>baseDate && /^20\d\d-\d\d-\d\d \d\d:\d\d$/.test(stamp) && stamp.slice(0,10)===row.date);
-      assert(['intraday','close-preview'].includes(phase));
+      assert(row.date===new Date(now+28800000).toISOString().slice(0,10));
+      assert(phase===(stamp.endsWith('15:00')?'close-preview':'intraday'));
       const age=now-Date.parse(stamp.replace(' ','T')+':00+08:00');
-      const delayed=phase==='intraday' && age>5*60000 && !(stamp.endsWith('11:30') && age<=90*60000);
+      const delayed=phase==='intraday' && age>3*60000 && !(stamp.endsWith('11:30') && age<=93*60000);
       render.trial={stamp,phase,delayed,row:clean(row)};
     }catch{render.waiting=true}
   }
   render.revision=createHash('sha256').update(JSON.stringify([data.rows,render.trial?.stamp,render.trial?.row])).digest('hex').slice(0,20);
+  return {data,render};
+}
+
+export async function yangpuPages(site,read=request,options={}) {
+  const [{data,render},raw]=await Promise.all([yangpuResult(site,read,options),file('page.html')]);
+  const template=raw.replace("connect-src 'none'", options.dynamic?"connect-src 'self'":"connect-src https://kevin-radar-gate.netlify.app");
+  assert(!/KV-1\b|#toggle|data\.previous|id="toggle"/.test(template) && template.includes('id="refreshState"'));
+  const marker='__YANG_DATA__';
+  assert(template.split(marker).length===2 && template.includes('const data='+marker+';'));
+  assert(raw.includes("connect-src 'none'") && !/<script\b[^>]*\bsrc\s*=|\.vercel\.app|127\.0\.0\.1|localhost/i.test(template));
   const encoded=JSON.stringify(render).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
   const html=template.replace(marker,()=>encoded);
-  console.log('Yangpu',data.latest,data.version,notice || 'validated');
+  console.log('Yangpu',data.latest,data.version,render.notice || 'validated');
   return {'yangpu/index.html':html,'yangpu/last.json':JSON.stringify(data)};
 }

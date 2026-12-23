@@ -87,7 +87,8 @@ async function serviceClose(){
   {redirect:'error',signal:AbortSignal.timeout(42000)});
  assert(res.ok);
  const r=await res.json();
- assert(r.v===2&&!r.error&&!JSON.stringify(r.day).includes('<'));
+ // Never promote an alternate feed's estimates to the permanent ledger.
+ assert(r.v===2&&!r.error&&(!r.source||r.source==='eastmoney')&&!JSON.stringify(r.day).includes('<'));
  return r.day;
 }
 export async function updateFull(book,frame,primary=liveMinute,secondary=serviceClose){

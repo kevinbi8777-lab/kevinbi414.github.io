@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {codes} from './pulse-core.mjs';
 import {parseMinutes,fetchMinutes} from './minute-source.mjs';
 import {minuteFrame,liveMinute,closedMinutes} from './minute-feed.mjs';
-import minute from './minute-api.mjs';
+import minute,{resilientMinute} from './minute-api.mjs';
 
 const latest='2026-12-22',previous='2026-12-21',prior='2026-12-18';
 const when=(t,date=latest)=>Date.parse(date+'T'+t+'+08:00');
@@ -21,6 +21,29 @@ function fixture(code,days=[previous,latest]){
 const rows=(code,days)=>parseMinutes(fixture(code,days),code,days.length);
 const bar=(d,price=2,lots=240000)=>[d,2,price,2,2,lots];
 const snap=async d=>Object.fromEntries(codes.map(c=>[c,[bar(d)]]));
+test('a failed primary can switch to a complete paired frame without inventing bars or settlement',async()=>{
+ const primary=async()=>{throw Error('provider down')};
+ const paired=async c=>rows(c,[previous,latest]);
+ const snapshot=async()=>null;
+ const options={primary,paired,snapshot,reconcile:{snapshot:snap,daily:async()=>[bar(latest)]}};
+ const live=await resilientMinute(when('10:32:20'),options);
+ assert.equal(live.source,'tencent-paired-minute');
+ assert.equal(live.day.asOf,'10:32');
+ assert.equal(live.day.marketChecked,false);
+ const close=await resilientMinute(when('15:02:00'),options);
+ assert.equal(close.day.status,'provisional');
+ assert.equal(close.day.marketChecked,true);
+ assert.equal(close.day.close.length,25);
+ const cached=await resilientMinute(when('15:05:00'),{...options,snapshot:async()=>close.day});
+ assert.equal(cached.source,'published-close');
+ const broken={...options,paired:async c=>(await paired(c)).slice(0,-1)};
+ for(const change of [{date:previous},{marketChecked:false},{close:[2]},{misses:['x']}]){
+  await assert.rejects(resilientMinute(when('15:02:00'),{...broken,snapshot:async()=>({...close.day,...change})}),/incomplete minutes/);
+ }
+ await assert.rejects(resilientMinute(when('15:02:00'),{...options,reconcile:{
+  snapshot:async()=>({}),daily:async()=>[bar(latest,1)]}}),/different daily close/);
+ assert.equal((await resilientMinute(when('15:02:00'),{primary:async()=>null})).day,null);
+});
 function provider(overrides={}){
  return {
   minutes:async(c,n)=>rows(c,n===2?[previous,latest]:[prior,previous,latest]),
