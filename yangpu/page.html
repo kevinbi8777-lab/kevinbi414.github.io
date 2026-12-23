@@ -128,8 +128,8 @@ header .actions .status{order:-1;font-size:14px}
 .controls label{font-size:15px;font-weight:600;margin-right:4px}
 #date{font-size:16px;font-weight:600;color:#1b344a;max-width:100%;padding-inline:8px}
 #prev,#next{font-size:23px;line-height:1;padding:0;min-width:38px}
-#latest,#toggle{background:#f4f8ff}
-#toggle[aria-pressed=true]{color:white;background:#1e4884}
+#latest{background:#f4f8ff}
+
 .summary{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0 3px;padding:0;gap:12px}
 .summary div:not(:first-child){border-left:1px solid #dce5ee;padding-left:16px}
 dt{font-size:14px;color:#51657a}
@@ -172,7 +172,7 @@ figure,section,details{scroll-margin-top:82px}
  #date{width:100%;font-size:16px;min-width:0;padding-inline:3px}
  .jumpers{justify-content:space-between}
  .jump{min-width:0;flex:1;font-size:16px!important}
- #toggle{white-space:nowrap}
+
  table tr>:first-child{padding-inline:7px}
  table button{padding-inline:0}
  #days{font-size:13px}
@@ -193,6 +193,14 @@ figure,section,details{scroll-margin-top:82px}
  .status{font-size:13px!important}
 }
 
+#refreshState{margin:0 0 10px;font-size:14px;line-height:1.6;color:#465f77}
+#refreshState.warn{color:#945500}
+#preview{border-left:4px solid #205a96;background:#edf5ff;border-radius:5px;padding:13px 16px;margin-bottom:16px;color:#153a64}
+#preview strong{font-size:16px}
+#preview p{margin:6px 0 0;font-size:13px;line-height:1.6;color:#475c70}
+#preview .summary{margin-top:11px}
+.jumpers:has(>.mobile-only:only-child){justify-content:flex-end}
+@media(max-width:800px){#refreshState{font-size:13px}#preview{padding:12px}.jumpers>.jump{width:100%}}
 </style></head>
 <body id="top">
 <aside id="sidebar">
@@ -205,12 +213,12 @@ figure,section,details{scroll-margin-top:82px}
  <div class="actions">
   <span class="status" role="status" aria-live="polite"></span>
   <button id="layout" type="button" hidden>简洁版</button>
-  <button id="refresh" type="button">刷新收盘数据</button>
+  <button id="refresh" type="button">刷新数据</button>
  </div>
 </header>
 <main>
- <div class="note">以下是独立模型的盘后估算，仓位标签仅供复盘。<button id="details">查看指标说明</button></div>
- <section class="frame overview" aria-label="交易日查询">
+ <div id="refreshState" role="status" aria-live="polite"></div><div class="note">以下是独立模型的盘后估算，仓位标签仅供复盘。<button id="details">查看指标说明</button></div>
+ <div id="preview" hidden></div><section class="frame overview" aria-label="交易日查询">
   <div class="filters">
    <div class="controls">
     <label for="date">交易日</label>
@@ -219,7 +227,7 @@ figure,section,details{scroll-margin-top:82px}
     <button id="next" aria-label="下一交易日">›</button>
     <button id="latest">最新</button>
    </div>
-   <div class="jumpers"><select class="jump mobile-only" aria-label="查看指标"></select><button id="toggle" aria-pressed="false">对照 KV-1</button></div>
+   <div class="jumpers"><select class="jump mobile-only" aria-label="查看指标"></select></div>
   </div>
   <dl class="summary" aria-live="polite" aria-atomic="true">
    <div><dt>短期金银指</dt><dd id="signal"></dd></div>
@@ -414,12 +422,12 @@ var eo={},no={};var io,ro=function(){function t(t,e,n){var i=this;this._sleepAft
 'use strict';
 const data=__YANG_DATA__;
 const $=s=>document.querySelector(s),el=t=>document.createElement(t);
-const visibleRows=()=>compare?data.previous:data.rows;
+const visibleRows=()=>data.rows;
 const items=['数据详情展示','阴阳谱','沪深涨跌家数','涨跌停家数','上涨占比','高度板','仓位标签估算','沪深融资净买入','指标说明'];
 const names=['短期·金银指','中期·趋势','阴阳谱·阳谱','阴阳谱·阴谱','仓位标签估算','融资净买入[亿]','高度板'];
 const fields=['signal','trend','yang','yin','position','margin','high'];
 const count=data.rows.length;
-let selected=count-1,compare=false,wide=true,charts=[];
+let selected=count-1,wide=true,charts=[];
 const red='#dc2626', green='#16a34a';
 const defs=[
  [['plot'],['阴阳谱'],['#FF8DAC'],-100,100],
@@ -533,7 +541,7 @@ function selectDay(i,redraw=false){
  }
  $('#spectrum').textContent=display(r,'yang')+' / '+display(r,'yin');
  $('#position').textContent=display(r,'position');
- $('#version').textContent='独立估算版 · '+(compare?'KV-1':data.version);
+ $('#version').textContent='独立估算版 · '+data.version;
  $('#stamp').textContent='交易日 '+r.date+'　有效报价 '+r.active+' 只　参与模型 '+r.valid+' 只';
  $('#explain').textContent=[data.note,r.margin==null?'当日融资净买入待公布。':'',r.limitProxy||r.highProxy?'部分涨跌停数据按收盘价估算。':''].filter(Boolean).join(' ');
  for(const [j,small] of [...document.querySelectorAll('.figure small')].entries()){
@@ -557,12 +565,6 @@ $('#collapse').onclick=()=>{
  $('#collapse').setAttribute('aria-expanded',String(!compact));sizeTable();
 };
 $('#layout').onclick=()=>{wide=!wide;layout();window.scrollTo(0,0)};
-$('#toggle').hidden=!Array.isArray(data.previous)||data.previous.length!==count;
-$('#toggle').onclick=()=>{
- compare=!compare;
- $('#toggle').textContent=compare?'切回 '+data.version:'对照 KV-1';
- $('#toggle').setAttribute('aria-pressed',String(compare));paint();
-};
 $('#sheet').onclick=e=>{
  const td=e.target.closest('[data-i]');if(td)selectDay(+td.dataset.i);
 };
@@ -573,11 +575,50 @@ $('#date').onchange=e=>selectDay(data.rows.findIndex(r=>r.date===e.target.value)
 $('#prev').onclick=()=>selectDay(selected-1);
 $('#next').onclick=()=>selectDay(selected+1);
 $('#latest').onclick=()=>selectDay(count-1);
-$('#refresh').onclick=()=>{
- const url=new URL(location.href);url.search='?t='+Date.now();url.hash='';
- location.replace(url.href);
-};
-$('.status').textContent='收盘日 '+data.latest;
+(function refreshControl(data){
+  const $=s=>document.querySelector(s), state=$('#refreshState'), btn=$('#refresh');
+  const trial=data.trial, q=new URL(location.href).searchParams;
+  const cn=t=>new Date(t+28800000).toISOString().slice(0,19).replace('T',' ');
+  const label=trial?(trial.phase==='intraday'?'盘中试算':'收盘试算，待核对'):'';
+  const close=data.latest;
+  $('.status').textContent='正式收盘日 '+close;
+  if(trial){
+    const row=trial.row, panel=$('#preview'), title=document.createElement('strong');
+    title.textContent=label+' · '+trial.stamp+'（北京）';
+    const list=document.createElement('dl');list.className='summary';
+    for(const [name,value] of [['短期金银指',row.signal],['中期趋势',row.trend],['阳谱 / 阴谱',row.yang.toFixed(2)+' / '+row.yin.toFixed(2)],['仓位标签估算',row.position+'%']]){
+      const group=document.createElement('div'),k=document.createElement('dt'),v=document.createElement('dd');
+      k.textContent=name;v.textContent=value;group.append(k,v);list.append(group);
+    }
+    const desc=document.createElement('p');
+    desc.textContent='参与模型 '+row.valid+' 只 · 上涨 '+row.up+' 只 · 下跌 '+row.down+' 只。试算会随行情变化，下方历史仅列正式收盘结果。';
+    panel.append(title,list,desc);panel.hidden=false;
+  }
+  const key='yangpu:kv2:'+location.pathname;
+  const token=data.revision;
+  let previous=null;
+  try{previous=sessionStorage.getItem(key);sessionStorage.removeItem(key)}catch{}
+  const manual=/^\d{13}$/.test(q.get('t')||'');
+  const status=[];
+  if(data.notice){state.className='warn';status.push(data.notice)}
+  if(manual && previous && !data.notice){
+    status.push(previous===token?'暂无新数据':'数据已更新');
+  }
+  if(data.checkedAt)status.push('云端核对 '+cn(data.checkedAt)+'（北京）');
+  else status.push('快照生成 '+cn(data.publishedAt)+'（北京）');
+  if(data.waiting)status.push('暂无可核验的当日试算，保留正式收盘结果');
+  if(trial?.delayed)status.push('行情有延迟，请留意试算时间');
+  state.textContent=status.join(' · ');
+  const reset=()=>{btn.disabled=false;btn.textContent='刷新数据'};
+  btn.onclick=()=>{
+    if(btn.disabled)return;
+    btn.disabled=true;btn.textContent='正在核对…';
+    try{sessionStorage.setItem(key,token)}catch{}
+    const url=new URL(location.href);url.search='?t='+Date.now();url.hash='';
+    location.replace(url.href);
+  };
+  window.addEventListener('pageshow',reset);
+})(data);
 $('#days').textContent='近 '+count+' 个交易日 · 左右滑动查看';
 window.addEventListener('resize',layout);
 if(window.ResizeObserver)new ResizeObserver(sizeTable).observe($('#sheet'));
