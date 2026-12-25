@@ -34,10 +34,10 @@ test('only accept 20 KV-2 days, drop previous versions',()=>{
 test('no network, incomplete and regressing upstream cannot replace checked data',async()=>{
   const older=structuredClone(seed);
   for(const rows of [older.rows]){
-    rows.pop();rows.unshift({...rows[0],date:'2026-11-24'});
+    rows.pop();rows.unshift({...rows[0],date:new Date(Date.parse(rows[0].date)-86400000).toISOString().slice(0,10)});
   }
   older.latest=older.rows.at(-1).date;
-  assert.equal(validate(older).latest,'2026-12-21');
+  assert.equal(validate(older).latest,seed.rows.at(-2).date);
   for(const [previous,live,expected] of [
     [null,null,kv2],[older,older,kv2],[seed,older,kv2],
     [version(3),version(1),kv2],[version(3),{...seed,rows:[]},kv2]
@@ -65,15 +65,18 @@ test('same-day correction allowed and no private fields inserted in HTML or JSON
 test('an intraday preview is isolated and never added to the close record',async()=>{
   const now=Date.now;
   try {
-    Date.now=()=>Date.parse('2026-12-23T14:30:50+08:00');
-    const estimate=()=>({stamp:'2026-12-23 14:30',baseDate:seed.latest,phase:'intraday',
-      row:{...kv2.rows.at(-1),date:'2026-12-23',margin:null,high:null,privateExample:'not-for-render'}});
+    const next=new Date(seed.latest);
+    do { next.setUTCDate(next.getUTCDate()+1); } while(next.getUTCDay()%6===0);
+    const date=next.toISOString().slice(0,10);
+    Date.now=()=>Date.parse(date+'T14:30:50+08:00');
+    const estimate=()=>({stamp:date+' 14:30',baseDate:seed.latest,phase:'intraday',
+      row:{...kv2.rows.at(-1),date,margin:null,high:null,privateExample:'not-for-render'}});
     const page=fn=>yangpuPages(site,mock(null,kv2),{dynamic:true,estimate:fn});
     const rendered=x=>JSON.parse(x['yangpu/index.html'].match(/const data=(\{.*\});/)[1]);
     const success=await page(estimate);
     assert(success['yangpu/index.html'].includes("connect-src 'self';"));
     const result=rendered(success);
-    assert.equal(result.trial.row.date,'2026-12-23');
+    assert.equal(result.trial.row.date,date);
     assert(!('privateExample' in result.trial.row));
     assert.equal(result.rows.at(-1).date,seed.latest);
     assert.deepEqual(JSON.parse(success['yangpu/last.json']),kv2);

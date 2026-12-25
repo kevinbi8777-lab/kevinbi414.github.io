@@ -241,9 +241,10 @@ figure,section,details{scroll-margin-top:82px}
  <div id="meta"><div id="stamp"></div><div id="explain"></div></div>
  <div id="chart-area"></div>
  <details class="frame" id="method"><summary>指标说明</summary>
-  <p><b>短期与中期</b>　金银指和中期趋势是模型对市场状态的估计。点击交易日或图表，查看当日指标。图中竖虚线标记所选交易日。</p>
+  <p><b>短期与中期</b>　金银指反映短期状态。点击交易日或图表可查看当日指标。</p>
+  <p><b>中期趋势</b>　阳谱达到 55 时优先转多。否则，若阳谱连续 3 日不高于 25，或上涨占比的 5 日均值连续 3 日低于 50%，则转空。其余情况维持原方向。规则按已知样本拟合，后续结果仍可能有偏差。</p>
   <p><b>阴阳谱</b>　阳谱反映近期走强股票的比例。金指阶段绘制阳谱，银指阶段绘制阴谱。上涨占比按上涨家数除以上涨与下跌家数之和计算。</p>
-  <p><b>仓位与市场数据</b>　仓位标签由模型估算，不代表实际持仓。星号表示根据非 ST 股票收盘价估算的最高连板数。融资净买入单位为亿元，未取得的数据标为待公布。</p>
+  <p><b>仓位与市场数据</b>　仓位标签由模型估算，不代表实际持仓。高度板后的 * 表示按日线推算，含风险警示股补算。涨跌停家数沿用原口径。融资净买入单位为亿元，未取得的数据标为待公布。</p>
   <p><b>更新时间</b>　交易时段和收盘待核期间，前台页面每分钟检查一次，切回页面或点击刷新也会检查。行情可能延迟，试算时间以实际报价为准。正式结果盘后发布，试算不写入历史。</p>
  </details>
  <footer>作者 Kevin　沪深 A 股日线 · 腾讯行情、东方财富、新浪财经、搜狐证券</footer>
@@ -501,7 +502,7 @@ function table(){
    if(i<4)v.className=(i===0?r.gold:i===1?r.bull:i===2)?'red-text':'green-text';
    if(k==='margin')v.className=r.margin>0?'red-text':r.margin<0?'green-text':'';
    if(k==='position')v.className='model';
-   if(k==='high'&&r.highProxy)v.title='按非 ST 股票收盘价连续涨停估算';
+   if(k==='high'&&r.highProxy)v.title='按日线推算最高连板数，含风险警示股补算';
    tr.append(v);
   });
   b.append(tr);
@@ -543,7 +544,7 @@ function selectDay(i,redraw=false){
  $('#position').textContent=display(r,'position');
  $('#version').textContent='独立估算版 · '+data.version;
  $('#stamp').textContent='交易日 '+r.date+'　有效报价 '+r.active+' 只　参与模型 '+r.valid+' 只';
- $('#explain').textContent=[data.note,r.margin==null?'当日融资净买入待公布。':'',r.limitProxy||r.highProxy?'部分涨跌停数据按收盘价估算。':''].filter(Boolean).join(' ');
+ $('#explain').textContent=[data.note,r.margin==null?'当日融资净买入待公布。':'',r.limitProxy||r.highProxy?'部分市场数据按日线推算。':''].filter(Boolean).join(' ');
  for(const [j,small] of [...document.querySelectorAll('.figure small')].entries()){
   const keys=defs[j][0];
   small.textContent=r.date.slice(5)+'　'+keys.map(k=>display(r,k)+(r[k]==null?'':k==='breadth'?'%':k==='margin'?' 亿':'')).join(' / ');
