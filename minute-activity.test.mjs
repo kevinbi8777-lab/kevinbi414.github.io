@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {codes} from './pulse-core.mjs';
 import {clock,minuteDay} from './minute-signals.mjs';
 import {liveMinute,closedMinutes} from './minute-feed.mjs';
+import {checkActivity} from './market-metrics.mjs';
 
 const date='2026-12-22',prior='2026-12-21';
 const stamp=t=>Date.parse(date+'T'+t+'+08:00');
@@ -28,7 +29,7 @@ test('minute intensity matches the nonzero rolling median, omits auctions and re
  assert.deepEqual(Object.keys(activity.byCode).sort(),[...codes].sort());
  for(const c of codes){
   const s=activity.byCode[c];
-  assert.deepEqual(Object.keys(s).sort(),['hits','strength']);
+  assert.deepEqual(Object.keys(s).sort(),['five','hits','strength']);
   assert.equal(s.strength.length,240);
   assert.deepEqual(s.strength.slice(0,6),Array(6).fill(null));
   assert.deepEqual(s.strength.slice(120,125),Array(5).fill(null));
@@ -49,7 +50,10 @@ test('no lookahead in live activity, sparse confirmed amounts only, archive shap
  assert.equal(early.asOf,'09:39');
  assert.equal(first.strength.length,9);
  assert.deepEqual(first.hits,[]);
+ assert(!('five' in first));
  const later=await liveMinute(stamp('09:40:20'),s);
+ assert.deepEqual(later.activity.byCode[codes[0]].five,
+  {date,t:'0940',bars:[[2,'0940',1015000000.25]],tail:null});
  assert.deepEqual(later.activity.byCode[codes[0]].hits,[[6,1e7],[9,1e9+.25]]);
  assert.deepEqual(later.activity.byCode[codes[0]].strength.slice(0,9),first.strength);
  const close=await liveMinute(stamp('15:00:20'),s);
@@ -59,6 +63,37 @@ test('no lookahead in live activity, sparse confirmed amounts only, archive shap
  assert.deepEqual(close.activity,minuteDay(date,tape,'15:00',true).activity);
  assert(!('activity' in archive));
  assert(!('tape' in close));
+});
+test('five-minute bars use matched yuan, close before lunch, and exclude partial intervals',async()=>{
+ const tape=fixture(),c=codes[0];
+ for(let i=11;i<=15;i++)tape[c][i]=row(date,clock[i-1],0);
+ const s=source(tape);
+ const snapshot=async t=>(await liveMinute(stamp(t),s)).activity.byCode[c].five;
+ const am=await snapshot('11:30:20');
+ assert.equal(am.t,'1130');
+ assert.equal(am.bars.length,23);
+ assert.deepEqual(am.bars[1],[3,'0945',0]);
+ assert.deepEqual(am.bars.at(-1),[24,'1130',5e6]);
+ assert.deepEqual(await snapshot('13:05:19'),am);
+ const pm=await snapshot('13:05:20');
+ assert.deepEqual(pm.bars.at(-1),[25,'1305',904e6]);
+ assert.deepEqual(await snapshot('13:09:59'),pm);
+ const pending=await snapshot('15:00:19');
+ assert.equal(pending.t,'1455');
+ assert.equal(pending.tail,null);
+ const close=await liveMinute(stamp('15:00:20'),s);
+ assert(checkActivity(close,codes));
+ for(const code of codes){
+  const {five}=close.activity.byCode[code];
+  assert.equal(five.t,'1500');
+  assert.equal(five.bars.length,47);
+  assert.deepEqual(five.bars.at(-1),[48,'1500',5e6]);
+  const turnover=tape[code].reduce((n,r)=>n+r[6],0);
+  assert.equal(five.tail,100*30e6/turnover);
+  assert.equal(five.bars.reduce((n,v)=>n+v[2],0),turnover-tape[code].slice(0,6).reduce((n,r)=>n+r[6],0));
+  delete close.activity.byCode[code].five;
+ }
+ assert(checkActivity(close,codes)); // A previously published archive can predate five.
 });
 test('calculation uses full precision even when strength rounds to the same displayed number',()=>{
  const tape=fixture(),c=codes[0];

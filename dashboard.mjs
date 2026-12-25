@@ -77,7 +77,10 @@ export function enhanceEtf(input){
  sub("绝对变动超过前一日 35% 的记录标为待核，先排查拆并份额。","变动幅度超过 35% 的记录按原始份额纳入并标黄，需排查拆并份额等因素。");
  sub("'historical_disclosure_status'","'historical_disclosure_status','reported_huijin_pct'");
  sub("'暂无可用披露，不代表持仓为零']);","'暂无可用披露，不代表持仓为零',dashboard.ratio(f[0],h)?.ratio]);");
- sub("$('intraday').onclick=()=>window.location.reload();","$('intraday').onclick=()=>{dashboard.remember();window.location.reload()};dashboard.restore();");
+ sub('<span class="badge" id="asof">','<span class="badge" id="quoteStamp">行情核对中</span><span class="badge" id="asof">');
+ sub('<p id="publicSnapshotState" class="muted"></p>', '<p id="publicSnapshotState" class="muted"></p><p id="syncStatus" class="muted" role="status"></p>');
+ sub("$('pageRefresh').onclick=()=>window.location.reload();","");
+ sub("$('intraday').onclick=()=>window.location.reload();","dashboard.start();");
  sub('<footer>', '<style>'+source('dashboard.css')+'</style><footer>');
  return html;
 }

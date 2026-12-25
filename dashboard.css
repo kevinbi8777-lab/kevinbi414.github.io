@@ -181,3 +181,6 @@ main>.card,.split>.card{min-width:0}
  #detail #detailSelect{max-width:220px}
 }
 @media(max-width:360px){#stats h3{font-size:12px}#groups .group small.muted{display:none}#groups .group small.flag{display:block;margin-left:auto;width:fit-content}#groups .group{grid-template-columns:68px minmax(0,1fr) 68px}.groupAxis{margin-right:74px}#detailTabs button{font-size:12px}}
+#syncStatus{margin:4px 0 12px;color:#425d74;font-size:14px;line-height:1.6}
+#quoteStamp,#asof{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:620px){header .hero .minor{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-start}#quoteStamp,#asof{font-size:12px;padding:4px 6px}#syncStatus{font-size:12px}}

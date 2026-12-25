@@ -58,6 +58,25 @@ export function identify(values,highs,volumes,byCode=null){
  }
  return events.sort((a,b)=>a.time.localeCompare(b.time)||a.code.localeCompare(b.code));
 }
+// The tape has a separate auction at index 0 and no rows for the lunch break.
+// As in minuteSummary, omit 09:31-09:35 and only publish complete blocks.
+function fiveMinuteSummary(date,rows,n){
+ if(n<10)return;
+ const bars=[];
+ for(let end=10;end<=n;end+=5){
+  let amount=0;
+  for(let i=end-4;i<=end;i++)amount+=rows[i][6];
+  bars.push([end/5,clock[end-1].replace(':',''),Math.round(amount*100)/100]);
+ }
+ let tail=null;
+ if(n===240){
+  // Use original turnover (including the auction) rather than rounded bars.
+  const total=rows.reduce((sum,r)=>sum+r[6],0);
+  const last=rows.slice(211).reduce((sum,r)=>sum+r[6],0);
+  if(Number.isFinite(total)&&total>0&&last<=total)tail=100*last/total;
+ }
+ return {date,t:bars.at(-1)[1],bars,tail};
+}
 export function minuteDay(date,tape,asOf,withActivity=false){
  const n=clock.indexOf(asOf)+1;
  check(n>0);
@@ -78,8 +97,12 @@ export function minuteDay(date,tape,asOf,withActivity=false){
  const day={date,asOf,events:identify(amounts,highs,volumes,byCode),close,misses:[],warnings:[],recovered:[]};
  if(byCode){
   // Index zero is 09:31. The tape includes a separate auction at position zero.
-  // Only confirmed hits get amounts. Preserve the original yuan precision.
-  for(const code of codes)byCode[code].hits=byCode[code].hits.map(i=>[i,tape[code][i+1][6]]);
+  for(const code of codes){
+   const row=byCode[code],values=tape[code];
+   row.hits=row.hits.map(i=>[i,values[i+1][6]]);
+   const five=fiveMinuteSummary(date,values,n);
+   if(five)row.five=five;
+  }
   day.activity={v:1,byCode};
  }
  return day;

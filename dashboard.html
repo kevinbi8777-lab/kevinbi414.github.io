@@ -188,43 +188,78 @@ const dashboard=(()=>{
   return new Date(t).toLocaleString('sv-SE',{timeZone:'Asia/Shanghai',hour12:false});
  }
  const refreshGroup=$('groupRefresh');
- const resumeKey='etf-resume-groups-v1';
+ const resumeKey='etf-resume-v2';
+ let lastCheck=0,checking=false;
+ const cadence='盘中每分钟检查行情，盘后每 15 分钟检查清算。';
+ const sync=msg=>el('syncStatus',cadence+' '+msg);
  function refreshResult(msg){el('groupNotice',msg)}
- refreshGroup.onclick=async()=>{
-  if(refreshGroup.disabled)return;
-  refreshGroup.disabled=true;refreshGroup.textContent='检查中…';
+ async function settlement(origin='auto'){
+  if(checking||document.hidden||!refreshGroup.isConnected||!/^https?:$/.test(location.protocol))return;
+  const manual=origin==='group'||origin==='page';
+  if(!manual&&Date.now()-lastCheck<1500)return;
+  checking=true;lastCheck=Date.now();
+  if(manual){
+   refreshGroup.disabled=true;refreshGroup.textContent='检查中…';
+   sync('正在检查最新发布的清算数据…');
+  }
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
   try{
    const response=await fetch('../release.json?v='+Date.now(),{signal:ctl.signal,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
    if(!response.ok)throw Error();
    const version=await response.json();
+   if(!refreshGroup.isConnected)return;
    if(!dateCheck(version.etf)||!Number.isSafeInteger(version.etfChecked)||version.etf<initialPublic.latest||version.etfChecked<initialPublic.checked)throw Error();
-   if(version.etfChecked>initialPublic.checked||version.etf>initialPublic.latest){
-    // Adopt the complete release together, including any revised NAVs and the July ledger.
+   const at=timeLabel(Date.now()).slice(-8);
+   const advanced=version.etf>initialPublic.latest||
+    (version.flowThrough&&dateCheck(version.flowThrough)&&version.flowThrough>shareFlows.rows.at(-1)[0]);
+   if(advanced||(manual&&version.etfChecked>initialPublic.checked)){
+    // A Pages build publishes the entire workbook atomically. Avoid navigating
+    // away from a local import, a historical view, or a stale CDN reload loop.
+    if(!manual&&(current!==days.at(-1)||$('pulseEnd').value!=='auto'||Object.values(snapshots).some(rows=>rows.length)||
+       Date.now()-Number(new URLSearchParams(location.search).get('settled')||0)<120000)){
+     sync('已有 '+version.etf+' 清算版，点顶部「刷新」载入。');return;
+    }
     const v=String(Date.now());
-    try{sessionStorage.setItem(resumeKey,JSON.stringify({v,group:$('group').value,fund:$('fund').value,unit:$('chartunit').value,checked:version.etfChecked}))}catch{}
-    location.replace(location.pathname+'?v='+v+'#groupChanges');
+    const save={v,origin,checked:version.etfChecked,top:scrollY,view,
+     sales:$('withSales').getAttribute('aria-pressed')==='true',
+     filters:['group','fund','chartunit','order','pulseModel','sellFactor'].map(id=>[id,$(id).value])};
+    try{sessionStorage.setItem(resumeKey,JSON.stringify(save))}catch{}
+    location.replace(location.pathname+'?v='+v+'&settled='+v+(origin==='group'?'#groupChanges':''));
     return;
    }
-   if(current!==days.at(-1))changeDate(days.at(-1));else groups(relevant());
-   moveAxis(plotArea.scrollWidth);
-   refreshResult(timeLabel(Date.now()).slice(-8)+' 已检查，暂无更新');
-  }catch{refreshResult('检查失败，已保留原数据。请稍后重试。')}
-  finally{clearTimeout(timer);refreshGroup.disabled=false;refreshGroup.textContent='刷新至最新'}
- };
+   if(manual){
+    if(current!==days.at(-1))changeDate(days.at(-1));else groups(relevant());
+    moveAxis(plotArea.scrollWidth);
+    refreshResult(at+' 已检查，暂无更新');
+   }
+   sync('北京 '+at+' 已查发布记录，最新完整清算日 '+version.etf+'。');
+  }catch{
+   if(!refreshGroup.isConnected)return;
+   sync('暂时无法核对发布记录，保留已有清算数据。');
+   if(manual)refreshResult('检查失败，已保留原数据。请稍后重试。');
+  }finally{
+   clearTimeout(timer);checking=false;
+   refreshGroup.disabled=false;refreshGroup.textContent='刷新至最新';
+  }
+ }
  function restoreGroups(){
   const reload=sessionStorage.getItem(resumeKey);
   if(!reload)return;
   sessionStorage.removeItem(resumeKey);
   const state=JSON.parse(reload);
-  if(location.hash!=='#groupChanges'||new URLSearchParams(location.search).get('v')!==state.v)return;
-  for(const [id,value] of [['group',state.group],['fund',state.fund],['chartunit',state.unit]]){
+  if(new URLSearchParams(location.search).get('v')!==state.v)return;
+  for(const [id,value] of state.filters){
+   if(!['group','fund','chartunit','order','pulseModel','sellFactor'].includes(id))continue;
    if([...$(id).options].some(o=>o.value===value))$(id).value=value;
    if(id==='group')listFunds(true);
   }
+  if(state.sales)$('withSales').click();
+  else $('pulseModel').dispatchEvent(new Event('change'));
   changeDate(days.at(-1));moveAxis(plotArea.scrollWidth);
+  if(['daily','one','five'].includes(state.view))tab(state.view);
   refreshResult(initialPublic.checked>=state.checked?'已读取最新发布的数据':'新数据同步中，请稍后刷新。');
-  $('groupChanges').scrollIntoView({block:'start'});
+  if(state.origin==='group')$('groupChanges').scrollIntoView({block:'start'});
+  else if(state.origin!=='page'&&Number.isFinite(state.top))scrollTo(0,state.top);
  }
  function groups(fs){
   el('groupDay','交易日 '+current);
@@ -288,8 +323,25 @@ const dashboard=(()=>{
  }
  function signal(d,note){
   notice=note||'';
-  if(checkActivity(d,funds.map(f=>f[0])))quote=d;
+  el('quoteStamp',(d.byNav?'估值 ':'行情 ')+d.date+' '+d.asOf);
+  if(checkActivity(d,funds.map(f=>f[0]))){
+   quote=d;
+   // Use the same validated minute frame as the P&L. Only complete,
+   // chronologically ordered five-minute bars may replace an older chart.
+   for(const [c] of funds){
+    const row=d.activity.byCode[c],f=row.five;
+    const count=Math.floor(row.strength.length/5)-1;
+    if(!f||f.date!==d.date||count<1||!Array.isArray(f.bars)||f.bars.length!==count||
+       f.t!==minuteLabel((count+1)*5-1).replace(':','')||
+       !f.bars.every((v,i)=>Array.isArray(v)&&v.length===3&&v[0]===i+2&&
+        v[1]===minuteLabel((i+2)*5-1).replace(':','')&&Number.isFinite(v[2])&&v[2]>=0)||
+       !(f.tail===null||Number.isFinite(f.tail)&&f.tail>=0&&f.tail<=100))continue;
+    const prior=publicMinutes[c];
+    if(!prior||f.date+f.t>=prior.date+(prior.bars?.at(-1)?.[1]||'0000'))publicMinutes[c]=f;
+   }
+  }
   if(view==='one')plot();
+  if(view==='five')drawMinute();
  }
  function plot(){
   const c=detailCode(),row=quote?.activity.byCode[c];
@@ -316,17 +368,28 @@ const dashboard=(()=>{
    slider.value=Math.round(((e.clientX-b.left)*790/b.width-51)/2.98);draw();
   };
  }
- function remember(){try{sessionStorage.setItem('etf-restore-view',JSON.stringify([detailCode(),current,view]))}catch{}}
- function restore(){
-  try{
-   restoreGroups();
-   const v=sessionStorage.getItem('etf-restore-view');
-   if(!v)return;
-   sessionStorage.removeItem('etf-restore-view');
-   const [c,d,k]=JSON.parse(v);if(!['one','daily','five'].includes(k))return;
-   if(days.includes(d))changeDate(d);
-   choose(c,false);tab(k);$('detail').scrollIntoView();
-  }catch{}
+ function start(){
+  try{restoreGroups()}catch{}
+  const button=$('pageRefresh'),barsButton=$('intraday');
+  button.onclick=async()=>{
+   button.disabled=true;button.textContent='刷新中…';
+   try{await Promise.allSettled([settlement('page'),renderPulse.refresh(true)])}
+   finally{button.disabled=false;button.textContent='刷新'}
+  };
+  barsButton.onclick=async()=>{
+   barsButton.disabled=true;barsButton.textContent='更新中…';
+   try{await renderPulse.refresh(false);drawMinute()}
+   finally{barsButton.disabled=false;barsButton.textContent='刷新分时'}
+  };
+  refreshGroup.onclick=()=>settlement('group');
+  if(!/^https?:$/.test(location.protocol)){sync('离线快照，联网后请打开在线版。');return}
+  sync('正在检查清算更新…');
+  void settlement();
+  setInterval(()=>settlement(),900000);
+  const resume=()=>{if(!document.hidden)void settlement('resume')};
+  document.addEventListener('visibilitychange',resume);
+  window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
+  window.addEventListener('online',resume);
  }
  $('detailSelect').onchange=e=>choose(e.target.value,false);
 
@@ -336,5 +399,5 @@ const dashboard=(()=>{
   if($('pulseDec21'))$('pulseDec21').open=true;
   $('pulseCompare').scrollIntoView({block:'start'});
  };
- return {prepare,bars,kpi,bindDays,groups,table,ratio,detail,signal,remember,restore};
+ return {prepare,bars,kpi,bindDays,groups,table,ratio,detail,signal,start};
 })();

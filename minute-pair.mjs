@@ -35,6 +35,15 @@ export function parsePair(code,frame,m1,totals){
  function parse(d,minute,source,prev){
   const t=marker(minute),s=marker(d)+t;
   const b=byTime.get(s),a=source.get(t),p=prev?source.get(marker(prev)):null;
+  // Tencent can omit a non-trading opening auction from m1. The separate
+  // 09:30 cumulative record must explicitly confirm zero lots AND zero yuan.
+  // Keep its reference price only. Do not invent auction OHLC or infer a
+  // missing zero from the subsequent bar (09:31 is still cross-checked).
+  if(!b&&minute==='09:30'&&a?.length===4&&/^0+(?:\.0+)?$/.test(a[2])&&/^0+(?:\.0+)?$/.test(a[3])){
+   const mark=num(a[1]);
+   expect(mark>0,'bad auction reference '+s);
+   return [d+' '+minute,null,null,null,mark,0,0];
+  }
   expect(b?.length>=6&&a?.length===4&&(!prev||p?.length===4),'missing minute '+s);
   const [o,c,h,l,v]=b.slice(1,6).map(num);
   const volume=num(a[2])-(p?num(p[2]):0);
