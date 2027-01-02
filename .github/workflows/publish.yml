@@ -1,0 +1,78 @@
+name: Publish market dashboards
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # China Standard Time 09:44, 10:44, 11:44, 13:44, 14:44, 15:44, 18:44 and 23:44
+    - cron: '44 1-3,5-7,10,15 * * 1-5'
+    # Extra ETF checks. Together with the full runs above, 15:14 to 08:59
+    # the following morning, Beijing time, every 15 minutes. Cron is UTC.
+    - cron: '14,29,59 7-23 * * 1-5'
+    - cron: '44 8,9,11-14,16-23 * * 1-5'
+    - cron: '14,29,44,59 0 * * 2-6'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-kevin-market
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      publish: ${{ steps.settlement.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare locked build
+        uses: actions/checkout@v6
+        with:
+          repository: kevinbi8777-lab/kevin-etf-render-private
+          ref: 0b9172fa0ebaaebe0e641d35bb03a1aefea42e0c
+          path: runtime
+          ssh-key: ${{ secrets.ETF_DISPLAY_READER }}
+          persist-credentials: false
+      - name: Use the latest published index values
+        run: cp etf-simple/pe-latest.json runtime/etf-simple/pe-latest.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check ETF settlement before rebuilding all dashboards
+        id: settlement
+        if: github.event_name == 'schedule' && github.event.schedule != '44 1-3,5-7,10,15 * * 1-5'
+        working-directory: runtime
+        env:
+          ETF_STATE_SIGNER: ${{ secrets.ETF_STATE_SIGNER }}
+        run: node check-settlement.mjs > "$RUNNER_TEMP/private-build.log" 2>&1
+      - run: node build.mjs > "$RUNNER_TEMP/private-build.log" 2>&1
+        working-directory: runtime
+        env:
+          ETF_STATE_SIGNER: ${{ secrets.ETF_STATE_SIGNER }}
+        if: steps.settlement.outputs.publish != 'false'
+      - name: Check the ETF display boundary
+        if: steps.settlement.outputs.publish != 'false'
+        run: node runtime/verify-release.mjs
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.settlement.outputs.publish != 'false'
+        with:
+          path: runtime/public
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.release.outputs.page_url }}
+    steps:
+      - id: release
+        uses: actions/deploy-pages@v4
